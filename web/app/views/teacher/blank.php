@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($pageTitle ?? '登录') ?> · Cohort</title>
-<link rel="stylesheet" href="/assets/app.css?v=0.1.1">
+<link rel="stylesheet" href="/assets/app.css?v=0.6.0">
 </head>
 <body class="theme-teacher is-plain">
 <?= $content ?>

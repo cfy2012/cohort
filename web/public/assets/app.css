@@ -485,3 +485,33 @@ input[type=checkbox], input[type=radio] { accent-color: #201f19; }
 }
 .cm-lab-row:last-child { border-bottom: 0; }
 .cm-lab-row input { flex: none; }
+
+/* ------------------------------------------------------------ 触屏 / 窄屏 */
+html { -webkit-text-size-adjust: 100%; }
+.btn, .btn-sm, .c-tab, .list-item { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+#stu-list, #class-list { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+@media (max-width: 720px) {
+  .c-head { flex-wrap: wrap; height: auto; min-height: 52px; padding: 8px 12px; gap: 8px; }
+  .c-tabs { position: static; padding: 6px 10px 0; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+  .c-tabs::-webkit-scrollbar { display: none; }
+  .c-tab { flex: 0 0 auto; padding: 11px 12px; min-height: 44px; font-size: 13px; }
+  .c-main { padding: 14px 12px 40px; }
+  .c-two { gap: 12px; }
+  .card-head { flex-wrap: wrap; gap: 8px; }
+  .modal { padding: 0; }
+  .modal-box { max-width: none; max-height: none; height: 100%; border-radius: 0; padding: 16px 14px 8px; }
+  .form .row-2, .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: 1fr; }
+  .btn { min-height: 42px; }
+  .btn-sm { min-height: 36px; padding: 7px 11px; }
+  input[type=text], input[type=password], input[type=number], textarea, select { font-size: 16px; }
+  .list-item { padding: 11px 12px; }
+  .stat { padding: 13px 14px; }
+  table { font-size: 13px; }
+  th, td { padding: 8px; }
+  .ip-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+}
+@media (max-width: 420px) {
+  .c-tab { padding: 10px 10px; font-size: 12.5px; }
+  .btn-sm { font-size: 12.5px; }
+}

@@ -423,3 +423,22 @@ body.lab-body {
 }
 
 
+
+/* ------------------------------------------------------------ 手机竖屏 */
+@media (max-width: 560px) {
+  .lab-top { height: auto; min-height: 44px; flex-wrap: wrap; gap: 4px; padding: 6px 12px; }
+  .lab-meta { gap: 6px; }
+  .lab-meta .sep { display: none; }
+  .lab-shell { grid-template-rows: auto 340px 330px; padding: 8px; gap: 8px; }
+  .exp-tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+  .exp-tabs::-webkit-scrollbar { display: none; }
+  .exp-tab { flex: 0 0 auto; padding: 7px 10px; font-size: 12px; }
+  .shelf { max-height: 132px; }
+  .shelf-item { width: 100%; padding: 9px 8px; }
+  .bench-bar { flex-wrap: wrap; gap: 6px; }
+  .bench-bar .btn { min-height: 38px; }
+  .hud { font-size: 11px; }
+  .note-edit { min-height: 76px; }
+  .sb-tools { font-size: 11.5px; }
+  .sb-btn { min-height: 32px; }
+}

@@ -228,12 +228,15 @@ public class MainActivity extends Activity {
             ws.setUseWideViewPort(true);
             ws.setBuiltInZoomControls(false);
             ws.setDisplayZoomControls(false);
+            ws.setSupportZoom(false);
+            ws.setTextZoom(100);   // keep layout stable under system font scaling
             ws.setCacheMode(WebSettings.LOAD_DEFAULT);
             if (Build.VERSION.SDK_INT >= 21) {
                 ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
             }
             // 让服务端能认出这是手机端壳子
             ws.setUserAgentString(ws.getUserAgentString() + " CohortAndroid/1.0");
+            web.setOverScrollMode(View.OVER_SCROLL_NEVER);
             web.setWebViewClient(new WebViewClient());
             web.setWebChromeClient(new WebChromeClient());
             web.setOnLongClickListener(new View.OnLongClickListener() {

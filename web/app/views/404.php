@@ -1,7 +1,7 @@
 <?php /** @var string $path */ ?>
 <!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>404</title>
-<link rel="stylesheet" href="/assets/app.css?v=0.1.1"></head>
+<link rel="stylesheet" href="/assets/app.css?v=0.6.0"></head>
 <body class="theme-teacher" style="display:grid;place-items:center;min-height:100vh">
 <div style="text-align:center">
   <div class="eyebrow">404</div>
