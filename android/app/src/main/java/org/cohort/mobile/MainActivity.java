@@ -63,8 +63,24 @@ public class MainActivity extends Activity {
         return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
     }
 
-    private TextView label(String text) {
-        TextView t = new TextView(this);
+    /** 按手机内存给出使用建议。AI 推理仍在教师机上，手机只负责显示与操作。 */
+    private String deviceTierHint() {
+        long gb = 4;
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            gb = Math.max(1, Math.round(mi.totalMem / 1073741824.0));
+        } catch (Throwable ignore) {}
+        String tier;
+        if (gb >= 12) tier = "大内存机型：当大屏终端用，整班实验图都顺";
+        else if (gb >= 8) tier = "8G 机型：正常上课、看实验都没问题";
+        else if (gb >= 6) tier = "6G 机型：够用，实验图多时略卡";
+        else tier = "小内存机型：建议只做答题和看结果";
+        return "本机约 " + gb + "G 内存 · " + tier + "\nAI 在老师电脑上跑，手机不占用算力。";
+    }
+
+    private TextView label(String text) {        TextView t = new TextView(this);
         t.setText(text);
         t.setTextSize(11.5f);
         t.setTextColor(INK_SOFT);
@@ -111,6 +127,14 @@ public class MainActivity extends Activity {
         sub.setTextColor(INK_SOFT);
         sub.setPadding(0, dp(4), 0, dp(14));
         form.addView(sub);
+
+        // 机型档位提示：告诉老师这台手机适合怎么用（AI 仍在教师机上跑）
+        TextView tier = new TextView(this);
+        tier.setText(deviceTierHint());
+        tier.setTextSize(11f);
+        tier.setTextColor(0xFF7A7768);
+        tier.setPadding(0, 0, 0, dp(12));
+        form.addView(tier);
 
         form.addView(label("服务器地址"));
         etServer = box("http://192.168.10.107:8080", defaultUrl, InputType.TYPE_TEXT_VARIATION_URI);
