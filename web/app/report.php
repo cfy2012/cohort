@@ -50,6 +50,17 @@ function report_compile(string $sessionId): array {
         $classSummary = report_summarize_class($session, $experiment, $perStudent, $totals);
     }
 
+    // 每组一份 AI 分析：整组情况、组内共性卡点、给组长/老师的建议
+    $groupSummaries = [];
+    if ($aiOn) {
+        $byGroup = [];
+        foreach ($perStudent as $s) $byGroup[trim((string)$s['group']) ?: '未分组'][] = $s;
+        foreach ($byGroup as $gName => $list) {
+            $g = report_summarize_group($session, $gName, $list);
+            if ($g) $groupSummaries[(string)$gName] = $g;
+        }
+    }
+
     $mode = ($aiOn && $parsedSummaries > 0) ? 'ai' : 'stats';
     $note = null;
     if (!$aiOn) {
@@ -70,6 +81,7 @@ function report_compile(string $sessionId): array {
         'totals'       => $totals,
         'students'     => $perStudent,
         'class_summary'=> $classSummary,
+        'group_summaries' => $groupSummaries,
         'ai_note'      => $note,
     ];
     json_atomic_write(report_path($sessionId), $report);
@@ -102,7 +114,7 @@ function report_summarize_student(array $session, ?array $experiment, string $na
           . ($experiment ? "（实验：{$experiment['title']}）" : '')
           . "课堂上的全部对话记录：\n\n{$transcript}{$labText}\n\n"
           . "请结合对话与实验数据分析这名学生。严格按要求输出 JSON，第一个字符必须是 {，最后一个字符必须是 }：\n"
-          . '{"main_questions":["…"],"stuck_points":["…"],"mastered":["…"],"lab_problem":"从实验数据里看出的问题，没有就空字符串","off_topic":false,"engagement":3,"advice":"…"}';
+          . '{"main_questions":["…"],"stuck_points":["…"],"mastered":["…"],"lab_problem":"从实验数据里看出的问题，没有就空字符串","off_topic":false,"engagement":3,"review":"两三句话回顾他这一节具体做了什么","advice":"…"}';
 
     $r = ai_chat([
         ['role' => 'system', 'content' => $sys],
@@ -149,6 +161,35 @@ function report_summarize_class(array $session, ?array $experiment, array $perSt
         ['role' => 'system', 'content' => $sys],
         ['role' => 'user',   'content' => $user],
     ], ['temperature' => 0.2, 'max_tokens' => 600]);
+    if (!$r['ok']) return null;
+    return extract_json_object($r['content']);
+}
+
+/** 单个小组的分析：整组情况 + 组内共性问题 + 下一步 */
+function report_summarize_group(array $session, string $groupName, array $list): ?array {
+    $names = [];
+    $digest = '';
+    foreach ($list as $s) {
+        $names[] = $s['name'] !== '' ? $s['name'] : ('学号' . $s['no']);
+        $sm = is_array($s['summary'] ?? null) ? $s['summary'] : [];
+        $digest .= "- {$names[count($names) - 1]}（提问{$s['questions']}条，参与度" . ($sm['engagement'] ?? '-') . '）：'
+                 . '卡点=' . implode('/', (array)($sm['stuck_points'] ?? []))
+                 . '；已懂=' . implode('/', (array)($sm['mastered'] ?? [])) . "\n";
+    }
+    if (trim($digest) === '') return null;
+
+    $sys = '你是理化生实验课的教研员，负责给一个小组写学情分析。只输出 JSON，不要解释，不要 Markdown。话要具体，别写"表现良好"这类空话。';
+    $user = "课程《{$session['title']}》，小组「{$groupName}」，成员：" . implode('、', $names)
+          . "（共 " . count($list) . " 人）。\n各组员情况：\n{$digest}\n"
+          . '严格输出 JSON：{"overview":"整组情况两三句话，说清这组强在哪、弱在哪",'
+          . '"strengths":["这组做得好的具体点，最多3条"],'
+          . '"issues":["这组共性卡点，最多3条"],'
+          . '"advice":"给这组下一步的一句话建议"}';
+
+    $r = ai_chat([
+        ['role' => 'system', 'content' => $sys],
+        ['role' => 'user',   'content' => $user],
+    ], ['temperature' => 0.2, 'max_tokens' => 500]);
     if (!$r['ok']) return null;
     return extract_json_object($r['content']);
 }

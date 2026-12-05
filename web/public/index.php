@@ -11,6 +11,7 @@ require __DIR__ . '/../app/lms.php';
 require __DIR__ . '/../app/memory.php';
 require __DIR__ . '/../app/report.php';
 require __DIR__ . '/../app/report_html.php';
+require __DIR__ . '/../app/report_docx.php';
 require __DIR__ . '/../app/live.php';
 require __DIR__ . '/../app/handlers.php';
 
