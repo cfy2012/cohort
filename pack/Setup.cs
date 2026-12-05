@@ -407,17 +407,31 @@ namespace CohortSetup
         void InstallLms(string aiDir)
         {
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            string[] cands = new string[] {
-                Path.Combine(baseDir, "lms", "LM-Studio-Setup.exe"),
-                Path.Combine(baseDir, "lms", "LMStudio-Setup.exe"),
-                Path.Combine(baseDir, "LM-Studio-Setup.exe")
-            };
             string exe = null;
-            foreach (string c in cands) if (File.Exists(c)) { exe = c; break; }
+            // 先找随包带的官方安装器（任意名字放在 lms\ 下即可）
+            foreach (string d in new string[] { Path.Combine(baseDir, "lms"), baseDir })
+            {
+                if (!Directory.Exists(d)) continue;
+                foreach (string f in Directory.GetFiles(d, "*.exe"))
+                {
+                    string n = Path.GetFileName(f).ToLowerInvariant();
+                    if (n.Contains("lm-studio") || n.Contains("lmstudio") || n.Contains("lm_studio")) { exe = f; break; }
+                }
+                if (exe != null) break;
+            }
+            if (exe == null)
+            {
+                foreach (string c in new string[] {
+                    Path.Combine(baseDir, "lms", "LM-Studio-Setup.exe"),
+                    Path.Combine(baseDir, "LM-Studio-Setup.exe") })
+                {
+                    if (File.Exists(c)) { exe = c; break; }
+                }
+            }
             if (exe == null)
             {
                 // 包里没带安装器：用 LM Studio 官方脚本装引擎（lms.exe / llmster），全程静默
-                Log("包里没带 LM Studio 安装器，改用官方脚本自动安装引擎（不弹窗，几分钟）…");
+                Log("包里没带 LM Studio 安装器，改用官方脚本自动安装引擎（不弹窗，需要联网，几分钟）…");
                 string args = "-NoProfile -ExecutionPolicy Bypass -Command \""
                     + "$env:LMS_PRINT_QUIET=1; $env:LMS_NO_MODIFY_PATH=1; "
                     + "iwr -useb https://lmstudio.ai/install.ps1 | iex\"";
@@ -428,9 +442,33 @@ namespace CohortSetup
             }
             string lmsDir = Path.Combine(aiDir, "LM Studio");
             Directory.CreateDirectory(lmsDir);
+            Log("用随包自带的官方安装器静默安装（不联网）：" + Path.GetFileName(exe));
             // NSIS：/S 静默，/D= 指定目录（必须是最后一个参数、不加引号）
             RunWait(exe, "/S /D=" + lmsDir, 10 * 60 * 1000);
             Log("LM Studio 已装到：" + lmsDir);
+            EnsureLmsShim(lmsDir);
+        }
+
+        /// 启动器只认 %USERPROFILE%\.lmstudio\bin\lms.exe，静默装完在这里补一个
+        void EnsureLmsShim(string lmsDir)
+        {
+            try
+            {
+                string shim = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".lmstudio", "bin");
+                string target = Path.Combine(shim, "lms.exe");
+                if (File.Exists(target)) return;
+                string found = null;
+                foreach (string f in Directory.GetFiles(lmsDir, "lms.exe", SearchOption.AllDirectories))
+                {
+                    found = f;
+                    if (f.ToLowerInvariant().Contains("\\bin\\")) break;
+                }
+                if (found == null) { Log("装好了但没找到 lms.exe，AI 引擎需手动在 LM Studio 里启动一次"); return; }
+                Directory.CreateDirectory(shim);
+                File.Copy(found, target, true);
+                Log("已把 lms.exe 接到启动器能找到的位置");
+            }
+            catch (Exception ex) { Log("补 lms.exe 失败：" + ex.Message); }
         }
 
         void InstallModels(string aiDir, string tierId)

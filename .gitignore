@@ -26,3 +26,8 @@ android/local.properties
 *.tmp
 .DS_Store
 Thumbs.db
+
+# 离线第三方组件（太大，只随 Release 资产走，不进 Git）
+pack/lms/
+pack/models/
+pack/stage/
