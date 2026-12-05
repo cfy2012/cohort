@@ -9,8 +9,8 @@ android {
     defaultConfig {
         minSdk 23
         targetSdk 34
-        versionCode 5
-        versionName '1.1.0'
+        versionCode 6
+        versionName '1.1.1'
     }
 
     // 一个工程出两个包：教师端 / 学生端

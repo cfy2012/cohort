@@ -39,7 +39,9 @@
       var st = {
         closed: false, p: 0.85, drag: false,
         na: 0, nv: 0,     // 表针当前角度（做阻尼摆动）
-        t: 0, notedOpen: false
+        t: 0, notedOpen: false,
+        wires: null,      // 已接的导线
+        pulling: null     // 正在拖的那根线 {from, x, y}
       };
       api.placed.add('battery'); api.placed.add('switch'); api.placed.add('ammeter');
       api.placed.add('voltmeter'); api.placed.add('resistor'); api.placed.add('rheostat');
@@ -47,9 +49,43 @@
       var SW = { x1: 322, x2: 400, y: 480 };
       var RH = { x1: 652, x2: 800, y: 480 };
 
+      // 接线柱：手指从这里拖到另一个柱子就是接一根导线
+      var PORTS = [
+        { id: 'p1', x: 240, y: 470, name: '电池 +' },
+        { id: 'p2', x: 322, y: 470, name: '开关左' },
+        { id: 'p3', x: 400, y: 470, name: '开关右' },
+        { id: 'p4', x: 452, y: 470, name: 'Rx 左' },
+        { id: 'p5', x: 588, y: 470, name: 'Rx 右' },
+        { id: 'p6', x: 652, y: 470, name: '滑变左' },
+        { id: 'p7', x: 800, y: 470, name: '滑变右' },
+        { id: 'p8', x: 210, y: 470, name: '电池 −' }
+      ];
+      var LINKS = [['p1', 'p2'], ['p3', 'p4'], ['p5', 'p6'], ['p7', 'p8']];
+      function key(a, b) { return a < b ? a + '|' + b : b + '|' + a; }
+      function portOf(id) { for (var i = 0; i < PORTS.length; i++) if (PORTS[i].id === id) return PORTS[i]; return null; }
+
+      function newWires() {
+        var w = {};
+        LINKS.forEach(function (l) { w[key(l[0], l[1])] = true; });
+        return w;
+      }
+      function linkOf(portId) {
+        for (var i = 0; i < LINKS.length; i++) {
+          if (LINKS[i][0] === portId || LINKS[i][1] === portId) return LINKS[i];
+        }
+        return null;
+      }
+      function other(link, portId) { return link[0] === portId ? link[1] : link[0]; }
+      st.wires = newWires();
+
       function loopOK() {
-        return api.placed.has('battery') && api.placed.has('switch') && api.placed.has('ammeter')
+        var base = api.placed.has('battery') && api.placed.has('switch') && api.placed.has('ammeter')
           && api.placed.has('resistor') && api.placed.has('rheostat');
+        if (!base) return false;
+        for (var i = 0; i < LINKS.length; i++) {
+          if (!st.wires[key(LINKS[i][0], LINKS[i][1])]) return false;
+        }
+        return true;
       }
       function calc() {
         if (!loopOK() || !st.closed) return { I: 0, U: 0, Rp: 0, R滑: st.p * R_MAX };
@@ -69,6 +105,7 @@
         onRemove: function (id) { if (id === 'switch' && st.closed) { st.closed = false; } },
         reset: function () {
           st.closed = false; st.p = 0.85; st.na = 0; st.nv = 0;
+          st.wires = newWires(); st.pulling = null;
           api.placed.clear();
           ['battery', 'switch', 'ammeter', 'voltmeter', 'resistor', 'rheostat'].forEach(function (k) { api.placed.add(k); });
           api.note('复位：开关断开，滑片移到阻值最大端', 'note');
@@ -83,7 +120,25 @@
           st.nv += (tv - st.nv) * Math.min(1, dt * 7.5);
         },
 
-        down: function (p) {
+        down: function (p, e) {
+          // 先看接不接线：手指/鼠标落在接线柱上，就拖出一根导线
+          // 抓取半径比吸附半径小，免得点开关时误抓两边的柱子
+          var pick = (e && e.touch) ? 20 : 14;
+          var snap = (e && e.touch) ? 34 : 20;
+          st.tol = snap;
+          for (var i = 0; i < PORTS.length; i++) {
+            var pt = PORTS[i];
+            if (Math.abs(p.x - pt.x) <= pick && Math.abs(p.y - pt.y) <= pick) {
+              var lk = linkOf(pt.id);
+              if (lk && st.wires[key(lk[0], lk[1])]) {
+                delete st.wires[key(lk[0], lk[1])];
+                api.note('拔下导线：' + pt.name + ' 这一头', 'note');
+              }
+              st.pulling = { from: pt.id, x: p.x, y: p.y };
+              return true;
+            }
+          }
+
           // 闸刀
           if (api.placed.has('switch') && p.x > SW.x1 - 10 && p.x < SW.x2 + 10 && p.y > 430 && p.y < 500) {
             st.closed = !st.closed;
@@ -104,10 +159,34 @@
           return false;
         },
         move: function (p) {
+          if (st.pulling) { st.pulling.x = p.x; st.pulling.y = p.y; return; }
           if (!st.drag) return;
           st.p = Math.max(0, Math.min(1, (p.x - RH.x1) / (RH.x2 - RH.x1)));
         },
-        up: function () {
+        up: function (p) {
+          if (st.pulling) {
+            var from = st.pulling.from, tol = st.tol || 16, hit = null;
+            for (var i = 0; i < PORTS.length; i++) {
+              var pt = PORTS[i];
+              if (pt.id === from) continue;
+              if (Math.abs(p.x - pt.x) <= tol && Math.abs(p.y - pt.y) <= tol) { hit = pt; break; }
+            }
+            var lk = linkOf(from);
+            if (hit && lk) {
+              if (hit.id === lk[0] || hit.id === lk[1]) {
+                st.wires[key(lk[0], lk[1])] = true;
+                api.note('接好一根导线：' + portOf(lk[0]).name + ' → ' + portOf(lk[1]).name, 'note');
+              } else {
+                api.note('接到 ' + hit.name + ' 不对：这根线应该接回 ' + portOf(other(lk, from)).name, 'note');
+              }
+              api.save();
+            } else if (!hit) {
+              api.note('导线悬空了，回路断开', 'note');
+              api.save();
+            }
+            st.pulling = null;
+            return;
+          }
           if (st.drag) {
             var c = calc();
             api.note('滑片移到 ' + (st.p * 100).toFixed(0) + '%，R滑 = ' + c.R滑.toFixed(1) + ' Ω，I = ' + c.I.toFixed(3) + ' A', 'obs');
@@ -140,7 +219,10 @@
           var c = calc();
           return '电路：开关' + (st.closed ? '闭合' : '断开') + '，滑片' + (st.p * 100).toFixed(0) + '%，R滑=' + c.R滑.toFixed(1) + 'Ω，I=' + c.I.toFixed(3) + 'A，U=' + c.U.toFixed(2) + 'V';
         },
-        hint: function () { return st.closed ? '拖动滑片，看电流表跟着走' : '点闸刀开关合上电路'; },
+        hint: function () {
+          if (!loopOK()) return '有导线没接好：手指从接线柱拖到对面柱子';
+          return st.closed ? '拖动滑片，看电流表跟着走' : '点闸刀开关合上电路';
+        },
 
         draw: function (ctx) {
           // 桌面
@@ -150,17 +232,34 @@
           var ok = loopOK();
           var wire = { color: ok ? '#3a3830' : '#b8ad96', w: 2.2, alpha: .9 };
 
-          // ------- 导线回路
-          g.line(ctx, 150, 480, 850, 480, { color: ok ? '#3a3830' : '#d6d2c6', w: 2, alpha: .35, dash: [6, 6] });
+          // ------- 导线：只在接好的地方画，断了就空着
           g.line(ctx, 850, 480, 850, 200, wire);
           g.line(ctx, 850, 200, 410, 200, wire);
           g.line(ctx, 260, 200, 150, 200, wire);
           g.line(ctx, 150, 200, 150, 480, wire);
-          // 元件结点
-          if (api.placed.has('battery')) g.line(ctx, 180, 480, 280, 480, wire);
-          if (api.placed.has('switch') && st.closed) g.line(ctx, 400, 480, 450, 480, wire);
-          if (api.placed.has('resistor') && api.placed.has('rheostat')) g.line(ctx, 590, 480, 652, 480, wire);
-          if (api.placed.has('rheostat')) g.line(ctx, 800, 480, 850, 480, wire);
+          g.line(ctx, 150, 480, 210, 480, wire);
+          g.line(ctx, 800, 480, 850, 480, wire);
+
+          LINKS.forEach(function (l) {
+            if (!st.wires[key(l[0], l[1])]) return;
+            var a = portOf(l[0]), b = portOf(l[1]);
+            g.line(ctx, a.x, a.y, b.x, b.y, { color: ok ? '#3a3830' : '#7d7a70', w: 2.4, alpha: .95 });
+          });
+
+          // 接线柱
+          PORTS.forEach(function (pt) {
+            var linked = false;
+            var lk = linkOf(pt.id);
+            if (lk) linked = !!st.wires[key(lk[0], lk[1])];
+            g.circle(ctx, pt.x, pt.y, 3.6, { color: linked ? '#ad1f26' : '#8b8880', w: 1.4, fill: linked ? '#ad1f26' : '#f6f2e8', fillAlpha: 1 });
+          });
+
+          // 正在拖的那根线
+          if (st.pulling) {
+            var from = portOf(st.pulling.from);
+            g.line(ctx, from.x, from.y, st.pulling.x, st.pulling.y, { color: '#ad1f26', w: 2, alpha: .85, dash: [5, 4] });
+            g.circle(ctx, st.pulling.x, st.pulling.y, 5, { color: '#ad1f26', w: 1.4, fill: '#f0d7c2', fillAlpha: .9 });
+          }
 
           // 电流方向
           if (ok && st.closed && calc().I > 0.001) {
@@ -230,7 +329,15 @@
 
           // 提示
           if (!ok) {
-            g.text(ctx, 500, 92, '电路不完整：把缺的元件放回台上', { size: 14, color: '#ad1f26', align: 'center', italic: true });
+            var missing = 0;
+            LINKS.forEach(function (l) { if (!st.wires[key(l[0], l[1])]) missing++; });
+            var placedAll = api.placed.has('battery') && api.placed.has('switch') && api.placed.has('ammeter')
+              && api.placed.has('resistor') && api.placed.has('rheostat');
+            if (placedAll && missing > 0) {
+              g.text(ctx, 500, 92, '还差 ' + missing + ' 根导线：手指从红柱子拖到对面柱子', { size: 14, color: '#ad1f26', align: 'center', italic: true });
+            } else {
+              g.text(ctx, 500, 92, '电路不完整：把缺的元件放回台上', { size: 14, color: '#ad1f26', align: 'center', italic: true });
+            }
           } else if (!st.closed) {
             g.text(ctx, 500, 600, '开关断开时，电表有示数吗？', { size: 13, color: '#33507d', align: 'center', italic: true });
           }

@@ -442,3 +442,8 @@ body.lab-body {
   .sb-tools { font-size: 11.5px; }
   .sb-btn { min-height: 32px; }
 }
+
+/* 触屏：拖动元件时别让页面跟着滚、别弹长按菜单 */
+html, body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+body { -webkit-user-select: none; user-select: none; }
+#stage-wrap, #pad { touch-action: none; }
