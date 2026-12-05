@@ -104,9 +104,11 @@
     wrap.appendChild(btn);
 
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    var fellBack = false;
 
     // ---------------- 路线一：浏览器听写 ----------------
     function useSpeech() {
+      if (fellBack) return;
       var rec = new SR();
       rec.lang = 'zh-CN';
       rec.continuous = false;
@@ -165,10 +167,20 @@
       rec.onend = function () { done(true); };
       rec.onerror = function (e) {
         var m = (e && e.error) || '';
-        if (m === 'not-allowed' || m === 'service-not-allowed') toastVoice('麦克风被拒了：点地址栏的锁，允许麦克风');
-        else if (m === 'no-speech') toastVoice('没听到声音');
-        else if (m === 'network') toastVoice('听写要联网，网断了就改用打字');
-        else if (m !== 'aborted') toastVoice('听写失败了，再说一次');
+        if (m === 'not-allowed' || m === 'service-not-allowed') {
+          toastVoice('麦克风被拒了：点地址栏的锁，允许麦克风');
+        } else if (m === 'no-speech') {
+          toastVoice('没听到声音');
+        } else if (m === 'network' || m === 'language-not-supported' || m === 'audio-capture') {
+          // 联网听写不可用（校园网/离线/没装语音包）→ 直接换本地模型，不让功能变哑巴
+          done(false);
+          fellBack = true;
+          useRecorder();
+          toastVoice('改用本地识别，再说一次');
+          return;
+        } else if (m !== 'aborted') {
+          toastVoice('听写失败了，再用一次');
+        }
         done(false);
       };
 

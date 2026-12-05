@@ -2,15 +2,26 @@
 /**
  * Cohort · 课堂报表（多页 HTML）
  *
- * 结构：class 页 → 各组页 → 每个学生一页，互相用链接跳转。
- * 生成的是真正的网页文件，能投屏、能存档、能发给教研组，不依赖任何外部资源。
- *
- *   /report/<节次>/                 班级页
- *   /report/<节次>/group-1.html     第 1 组
- *   /report/<节次>/student-<学号>.html
+ * 班级页 → 组页 → 学生页，互相跳转。
+ * 视觉跟草纸实验室一致：纸色底、手绘边框、宋体标题；数据用饼图和柱状图，不堆文字。
  */
 
 // ---------------------------------------------------------------- 数据整理
+
+function report_exp_name(string $id): string {
+    if ($id === '') return '';
+    try { $x = experiment_get($id); if ($x) return (string)($x['title'] ?? $id); } catch (Throwable $e) { }
+    return $id;
+}
+
+function report_person(array $s): string {
+    $n = trim((string)($s['name'] ?? ''));
+    return $n !== '' ? $n : ('学号 ' . $s['no']);
+}
+
+function report_student_file(array $s): string {
+    return 'student-' . preg_replace('/[^0-9A-Za-z_-]/', '', (string)$s['no']) . '.html';
+}
 
 function report_groups(array $r): array {
     $g = [];
@@ -34,80 +45,138 @@ function report_group_name_by_key(array $groups, string $file): ?string {
     return null;
 }
 
-function report_exp_name(string $id): string {
-    if ($id === '') return '';
-    try { $x = experiment_get($id); if ($x) return (string)($x['title'] ?? $id); } catch (Throwable $e) { }
-    return $id;
+// ---------------------------------------------------------------- 图表（纯 SVG，不依赖外网）
+
+function report_palette(): array {
+    return ['#ad1f26', '#c8622f', '#33507d', '#2f6b45', '#b08d3e', '#7a6a5a', '#a04a6b', '#4b7d8b'];
 }
 
-function report_person(array $s): string {
-    $n = trim((string)($s['name'] ?? ''));
-    return $n !== '' ? $n : ('学号 ' . $s['no']);
+/** 饼图：['标签' => 数值] */
+function report_pie(array $items, int $size = 220): string {
+    $items = array_filter($items, fn($v) => (float)$v > 0);
+    if (!$items) return '<div class="empty">没有数据</div>';
+    $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+    $total = array_sum($items);
+    $cx = $size / 2; $cy = $size / 2; $r = $size / 2 - 6;
+    $pal = report_palette();
+    $out = '<div class="pie-wrap"><svg viewBox="0 0 ' . $size . ' ' . $size . '" width="' . $size . '" height="' . $size . '" role="img">';
+    $start = -M_PI / 2; $i = 0;
+    foreach ($items as $label => $v) {
+        $frac = $v / $total;
+        $end = $start + 2 * M_PI * $frac;
+        if ($frac >= 0.9999) {
+            $out .= '<circle cx="' . $cx . '" cy="' . $cy . '" r="' . $r . '" fill="' . $pal[0] . '"/>';
+        } else {
+            $x1 = $cx + cos($start) * $r; $y1 = $cy + sin($start) * $r;
+            $x2 = $cx + cos($end) * $r; $y2 = $cy + sin($end) * $r;
+            $large = $frac > 0.5 ? 1 : 0;
+            $out .= '<path d="M' . round($cx) . ',' . round($cy) . ' L' . round($x1, 1) . ',' . round($y1, 1)
+                . ' A' . $r . ',' . $r . ' 0 ' . $large . ',1 ' . round($x2, 1) . ',' . round($y2, 1) . ' Z" fill="'
+                . $pal[$i % count($pal)] . '" stroke="#fcfbf6" stroke-width="2"/>';
+        }
+        $start = $end; $i++;
+    }
+    $out .= '</svg><div class="legend">';
+    $i = 0;
+    foreach ($items as $label => $v) {
+        $out .= '<div class="lg"><i style="background:' . $pal[$i % count($pal)] . '"></i>'
+            . $e($label) . '<b>' . (int)$v . '</b><em>' . round(100 * $v / $total) . '%</em></div>';
+        $i++;
+    }
+    return $out . '</div></div>';
 }
 
-function report_student_file(array $s): string {
-    return 'student-' . preg_replace('/[^0-9A-Za-z_-]/', '', (string)$s['no']) . '.html';
+/** 柱状图：['标签' => 数值] */
+function report_bars(array $items, string $unit = '', int $w = 560, int $h = 200): string {
+    if (!$items) return '<div class="empty">没有数据</div>';
+    $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+    $max = max(1, max(array_map('floatval', $items)));
+    $n = count($items);
+    $padL = 26; $padB = 34; $padT = 14;
+    $bw = ($w - $padL - 10) / $n;
+    $out = '<div class="bars"><svg viewBox="0 0 ' . $w . ' ' . $h . '" width="100%" height="' . $h . '" role="img">';
+    $out .= '<line x1="' . $padL . '" y1="' . ($h - $padB) . '" x2="' . ($w - 4) . '" y2="' . ($h - $padB) . '" stroke="#c9c3b4" stroke-width="1"/>';
+    $i = 0;
+    foreach ($items as $label => $v) {
+        $bh = ($h - $padB - $padT) * ($v / $max);
+        $x = $padL + $i * $bw + $bw * 0.18;
+        $barW = $bw * 0.64;
+        $y = $h - $padB - $bh;
+        $out .= '<rect x="' . round($x) . '" y="' . round($y) . '" width="' . round($barW) . '" height="' . round(max(1, $bh))
+            . '" rx="3" fill="' . ($i % 2 ? '#c8622f' : '#33507d') . '" fill-opacity=".88"/>';
+        $out .= '<text x="' . round($x + $barW / 2) . '" y="' . round($y - 5) . '" text-anchor="middle" font-size="11" fill="#4b4a41">'
+            . $e((string)(int)$v) . $e($unit) . '</text>';
+        $out .= '<text x="' . round($x + $barW / 2) . '" y="' . ($h - $padB + 15) . '" text-anchor="middle" font-size="10.5" fill="#8b8880">'
+            . $e(mb_substr((string)$label, 0, 6)) . '</text>';
+        $i++;
+    }
+    return $out . '</svg></div>';
 }
 
 // ---------------------------------------------------------------- 公共外壳
 
 function report_css(): string {
     return <<<CSS
-:root{--ink:#1b1a17;--soft:#5d584e;--dim:#8b867b;--line:#e4dfd2;--bg:#fbfaf6;--card:#fff;--accent:#b4552d;--blue:#2f6df6;--ok:#2f8e5b;--warn:#c0392b}
+:root{--paper:#fcfbf6;--paper2:#f5f3ec;--ink:#16150f;--soft:#4b4a41;--dim:#8b8880;--line:#d6d2c6;--inkline:#201f19;--red:#ad1f26;--blue:#33507d;--green:#2f6b45;--orange:#c8622f;
+--sketch:18px 26px 16px 28px / 26px 16px 28px 18px;--sketch-sm:12px 18px 12px 20px / 18px 12px 20px 12px;
+--font:"Source Han Serif SC","Noto Serif SC","Songti SC","STSong","SimSun",Georgia,serif}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.7 var(--font);
+background-image:radial-gradient(#ded9ca 1px,transparent 1px);background-size:18px 18px}
 a{color:inherit;text-decoration:none}
-.wrap{max-width:1120px;margin:0 auto;padding:26px 22px 70px}
-.crumb{font-size:12.5px;color:var(--dim);margin-bottom:10px}
-.crumb a{border-bottom:1px dotted #c9c3b4}
-.crumb a:hover{color:var(--accent)}
-h1{font-size:25px;margin:0 0 6px;letter-spacing:.2px}
-h2{font-size:16px;margin:30px 0 12px;display:flex;align-items:center;gap:8px}
-h2::before{content:"";width:3px;height:15px;background:var(--accent);border-radius:2px;display:inline-block}
+.wrap{max-width:1120px;margin:0 auto;padding:26px 22px 64px}
+.crumb{font-size:12.5px;color:var(--dim);margin-bottom:12px}
+.crumb a{border-bottom:1px dotted #bdb7a6}
+.crumb a:hover{color:var(--red)}
+h1{font-size:26px;margin:0 0 6px;letter-spacing:.5px}
+h2{font-size:16px;margin:28px 0 12px;letter-spacing:.3px}
+h2::before{content:"";display:inline-block;width:7px;height:7px;border:1.6px solid var(--red);border-radius:50%;margin-right:8px;vertical-align:2px}
 .meta{color:var(--soft);font-size:13px}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px;margin:18px 0 6px}
-.kpi{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
-.kpi b{display:block;font-size:23px;line-height:1.25}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:10px;margin:16px 0 4px}
+.kpi{background:var(--paper2);border:1.5px solid var(--inkline);border-radius:var(--sketch-sm);padding:12px 14px;text-align:center}
+.kpi b{display:block;font-size:24px;line-height:1.2}
 .kpi span{font-size:12px;color:var(--dim)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
-.gcard{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;transition:.15s;display:block}
-.gcard:hover{border-color:var(--accent);box-shadow:0 4px 14px rgba(180,85,45,.10);transform:translateY(-1px)}
+.card{background:var(--paper2);border:1.5px solid var(--inkline);border-radius:var(--sketch);padding:16px 18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.gcard{background:var(--paper2);border:1.5px solid var(--inkline);border-radius:var(--sketch-sm);padding:14px 16px;display:block;transition:.15s}
+.gcard:hover{background:#fff;transform:translateY(-1px);box-shadow:3px 4px 0 rgba(32,31,25,.10)}
 .gcard .gt{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .gcard .gt b{font-size:15.5px}
 .gcard .gt em{font-style:normal;font-size:12px;color:var(--dim)}
 .names{color:var(--soft);font-size:12.5px;margin-top:6px;line-height:1.7}
 table{width:100%;border-collapse:collapse;font-size:13.5px}
-th,td{text-align:left;padding:9px 10px;border-bottom:1px solid #efeade}
-th{font-size:11.5px;color:var(--dim);font-weight:600;letter-spacing:.03em}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px dashed #cfc9b8}
+th{font-size:11.5px;color:var(--dim);font-weight:600}
 tr:last-child td{border-bottom:0}
-td a{color:var(--blue)}
-td a:hover{text-decoration:underline}
-.bar{height:7px;background:#efe9dc;border-radius:99px;overflow:hidden;min-width:60px}
-.bar i{display:block;height:100%;background:var(--accent);border-radius:99px}
-.bar.blue i{background:var(--blue)}
+td a{border-bottom:1px dotted var(--blue);color:var(--blue)}
+.bar{height:7px;background:#e8e3d4;border-radius:99px;overflow:hidden;min-width:60px;border:1px solid #d6d2c6}
+.bar i{display:block;height:100%;background:var(--orange)}
 .rank{display:flex;align-items:center;gap:10px;padding:5px 0}
-.rank .nm{width:88px;flex:0 0 88px;font-size:13px}
+.rank .nm{width:92px;flex:0 0 92px;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rank .bar{flex:1}
-.rank .vv{width:52px;text-align:right;font-size:12px;color:var(--dim)}
-ul.plain{margin:6px 0 0;padding-left:18px}
+.rank .vv{width:54px;text-align:right;font-size:12px;color:var(--dim)}
+ul.plain{margin:4px 0 0;padding-left:18px}
 ul.plain li{margin:3px 0}
-.empty{color:var(--dim);font-size:13.5px}
-.tag{display:inline-block;font-size:11.5px;color:var(--soft);border:1px solid var(--line);border-radius:99px;padding:1px 8px;background:#faf8f2}
-.tag.g{color:#2453a8;border-color:#cfdcff;background:#eef3ff}
+.empty{color:var(--dim);font-size:13px}
+.tag{display:inline-block;font-size:11.5px;color:var(--soft);border:1px solid var(--line);border-radius:99px;padding:1px 8px;background:#fff}
+.tag.g{color:var(--blue);border-color:#b9c6de}
 .chip{display:inline-block;font-size:11.5px;color:var(--dim);margin-right:10px}
-.chat{margin-top:8px}
-.turn{display:grid;grid-template-columns:44px 1fr;gap:10px;padding:10px 0;border-bottom:1px dashed #eee7d8}
-.turn:last-child{border-bottom:0}
+.chat .turn{display:grid;grid-template-columns:40px 1fr;gap:10px;padding:9px 0;border-bottom:1px dashed #e0dac9}
+.chat .turn:last-child{border-bottom:0}
 .turn .who{font-size:12px;color:var(--dim);text-align:right}
 .turn .txt{white-space:pre-wrap;word-break:break-word}
-.turn.me .txt{color:#2b2a24}
-.turn.ai .txt{color:#33312a}
-.quote{background:#f8f6ef;border-left:3px solid var(--accent);border-radius:0 6px 6px 0;padding:8px 12px;font-size:13.5px}
-.stars{letter-spacing:3px;color:var(--accent);font-size:13px}
-.foot{color:var(--dim);font-size:12px;margin-top:34px;border-top:1px solid var(--line);padding-top:10px}
+.quote{background:#fff;border-left:3px solid var(--orange);padding:8px 12px;font-size:13.5px;border-radius:0 6px 6px 0}
+.stars{letter-spacing:3px;color:var(--red);font-size:14px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-@media (max-width:820px){.two{grid-template-columns:1fr}.wrap{padding:18px 14px 60px}}
+.pie-wrap{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.legend{font-size:12.5px;color:var(--soft);min-width:150px}
+.legend .lg{display:flex;align-items:center;gap:6px;padding:2px 0}
+.legend .lg i{width:9px;height:9px;border-radius:2px;display:inline-block}
+.legend .lg b{margin-left:auto;font-weight:600}
+.legend .lg em{font-style:normal;color:var(--dim);width:34px;text-align:right}
+.bars{margin-top:4px}
+@media (max-width:820px){.two{grid-template-columns:1fr}.wrap{padding:16px 14px 48px}}
+@media print{body{background:#fff}.card,.gcard,.kpi{break-inside:avoid}}
 CSS;
 }
 
@@ -116,10 +185,9 @@ function report_shell(string $title, string $sid, string $crumb, string $body): 
     return '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">'
         . '<base href="/report/' . $e($sid) . '/">'
         . '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        . '<title>' . $e($title) . ' · Cohort</title><style>' . report_css() . '</style></head><body><div class="wrap">'
+        . '<title>' . $e($title) . '</title><style>' . report_css() . '</style></head><body><div class="wrap">'
         . '<div class="crumb"><a href="./">班级报表</a>' . ($crumb !== '' ? ' / ' . $crumb : '') . '</div>'
         . $body
-        . '<div class="foot">Cohort 课堂助教 · 这一页是静态文件，可以直接投屏、存档或发给教研组。</div>'
         . '</div></body></html>';
 }
 
@@ -133,83 +201,63 @@ function report_class_page(array $r, string $sid): string {
     $tot = $r['totals'] ?? [];
     $when = function (?string $iso) {
         $t = $iso ? strtotime($iso) : 0;
-        return $t ? date('Y-m-d H:i', $t) : '—';
+        return $t ? date('m-d H:i', $t) : '—';
     };
 
-    // 排序：组按提问数、学生按提问数
     $gq = [];
     foreach ($groups as $g => $list) { $q = 0; foreach ($list as $s) $q += (int)$s['questions']; $gq[$g] = $q; }
     arsort($gq);
-    $maxG = max(1, $gq ? max($gq) : 1);
 
     $ranked = $students;
     usort($ranked, fn($a, $b) => (int)$b['questions'] <=> (int)$a['questions']);
-    $maxQ = max(1, $ranked ? (int)$ranked[0]['questions'] : 1);
+    $topBars = [];
+    foreach (array_slice($ranked, 0, 8) as $s) $topBars[report_person($s)] = (int)$s['questions'];
 
     $body = '<h1>' . $e($r['title'] ?? '课堂报表') . '</h1>'
-        . '<div class="meta">' . $e($r['class'] ?? '') . (!empty($r['experiment']) ? ' · 实验：' . $e(report_exp_name((string)$r['experiment'])) : '')
-        . ' · ' . $e($when($r['started_at'] ?? null)) . ' ~ ' . $e($when($r['ended_at'] ?? null))
-        . ' · 生成于 ' . $e($when($r['generated_at'] ?? null)) . '</div>'
+        . '<div class="meta">' . $e($r['class'] ?? '') . (!empty($r['experiment']) ? ' · ' . $e(report_exp_name((string)$r['experiment'])) : '')
+        . ' · ' . $e($when($r['started_at'] ?? null)) . ' ~ ' . $e($when($r['ended_at'] ?? null)) . '</div>'
         . '<div class="kpis">'
         . '<div class="kpi"><b>' . (int)($tot['students'] ?? 0) . '</b><span>上课人数</span></div>'
-        . '<div class="kpi"><b>' . (int)($tot['active'] ?? 0) . '</b><span>提过问的人</span></div>'
+        . '<div class="kpi"><b>' . (int)($tot['active'] ?? 0) . '</b><span>提过问</span></div>'
         . '<div class="kpi"><b>' . (int)($tot['exchanges'] ?? 0) . '</b><span>提问总数</span></div>'
         . '<div class="kpi"><b>' . count($groups) . '</b><span>分组</span></div>'
         . '</div>';
 
-    // 小组卡片
-    $body .= '<h2>分组（点进组页）</h2><div class="grid">';
+    $body .= '<h2>分组</h2><div class="grid">';
     foreach ($gq as $g => $q) {
         $list = $groups[$g];
         $names = array_map('report_person', $list);
         $body .= '<a class="gcard" href="' . $e(report_group_key($groups, (string)$g)) . '">'
             . '<div class="gt"><b>' . $e($g) . '</b><em>' . count($list) . ' 人 · ' . $q . ' 问</em></div>'
-            . '<div class="names">' . $e(implode('、', array_slice($names, 0, 8))) . (count($names) > 8 ? '…' : '') . '</div>'
+            . '<div class="names">' . $e(implode('、', array_slice($names, 0, 6))) . (count($names) > 6 ? '…' : '') . '</div>'
             . '</a>';
     }
     $body .= '</div>';
 
-    // 组别排名 + 学生贡献度
-    $body .= '<div class="two"><div><h2>组别排名</h2><div class="card">';
-    if ($gq) {
-        foreach ($gq as $g => $q) {
-            $body .= '<div class="rank"><span class="nm"><a href="' . $e(report_group_key($groups, (string)$g)) . '">' . $e($g) . '</a></span>'
-                . '<span class="bar"><i style="width:' . round(100 * $q / $maxG) . '%"></i></span>'
-                . '<span class="vv">' . $q . ' 问</span></div>';
-        }
-    } else $body .= '<div class="empty">没有分组数据</div>';
-    $body .= '</div></div><div><h2>学生贡献度 · 积极度</h2><div class="card">';
-    if ($ranked) {
-        foreach (array_slice($ranked, 0, 10) as $s) {
-            $body .= '<div class="rank"><span class="nm"><a href="' . $e(report_student_file($s)) . '">' . $e(report_person($s)) . '</a></span>'
-                . '<span class="bar blue"><i style="width:' . round(100 * (int)$s['questions'] / $maxQ) . '%"></i></span>'
-                . '<span class="vv">' . (int)$s['questions'] . ' 问</span></div>';
-        }
-    } else $body .= '<div class="empty">这一节没人提问</div>';
-    $body .= '</div></div></div>';
+    $body .= '<div class="two"><div><h2>各组提问量</h2><div class="card">' . report_bars($gq, ' 问', 480, 190) . '</div></div>'
+        . '<div><h2>提问最多的学生</h2><div class="card">' . report_bars($topBars, ' 问', 480, 190) . '</div></div></div>';
 
-    // 课程总结
     $body .= '<h2>课程总结</h2><div class="card">';
-    $sec = function (string $label, $val) use ($e) {
-        $arr = is_array($val) ? array_values(array_filter($val, fn($x) => trim((string)$x) !== '')) : ($val ? [$val] : []);
-        echo '<div class="chip">' . $e($label) . '</div>';
-        if (!$arr) { echo '<div class="empty">—</div>'; return; }
-        echo '<ul class="plain">';
-        foreach ($arr as $x) echo '<li>' . $e($x) . '</li>';
-        echo '</ul>';
-    };
-    ob_start();
-    $sec('亮点', $cs['highlights'] ?? []);
-    $sec('常见误区', $cs['common_misconceptions'] ?? []);
-    $sec('薄弱知识点', $cs['knowledge_gaps'] ?? []);
-    $sec('整节没开口', $cs['silent_students'] ?? []);
-    $sec('下节课该补', $cs['next_step'] ?? '');
-    $sum = ob_get_clean();
-    $body .= $sum ?: '<div class="empty">这一节 AI 没能汇总全班结论，先看各组页。</div>';
+    $any = false;
+    foreach ([
+        '亮点' => $cs['highlights'] ?? [],
+        '误区' => $cs['common_misconceptions'] ?? [],
+        '薄弱点' => $cs['knowledge_gaps'] ?? [],
+    ] as $label => $arr) {
+        $arr = array_values(array_filter((array)$arr, fn($x) => trim((string)$x) !== ''));
+        if (!$arr) continue;
+        $any = true;
+        $body .= '<div class="chip">' . $e($label) . '</div><ul class="plain">';
+        foreach (array_slice($arr, 0, 3) as $x) $body .= '<li>' . $e($x) . '</li>';
+        $body .= '</ul>';
+    }
+    if (!empty($cs['next_step'])) {
+        $any = true;
+        $body .= '<div class="chip" style="margin-top:8px">下节课补</div><div>' . $e($cs['next_step']) . '</div>';
+    }
+    if (!$any) $body .= '<div class="empty">这一节没有 AI 汇总，看下面的数据分布。</div>';
     $body .= '</div>';
 
-    // 各维度图表分析
-    $body .= '<h2>各维度分析</h2><div class="card two"><div><div class="chip">提问分布</div>';
     $buckets = ['0 问' => 0, '1–2 问' => 0, '3–5 问' => 0, '6 问以上' => 0];
     foreach ($students as $s) {
         $q = (int)$s['questions'];
@@ -218,17 +266,20 @@ function report_class_page(array $r, string $sid): string {
         elseif ($q <= 5) $buckets['3–5 问']++;
         else $buckets['6 问以上']++;
     }
-    $maxB = max(1, max($buckets));
-    foreach ($buckets as $k => $v) {
-        $body .= '<div class="rank"><span class="nm">' . $e($k) . '</span><span class="bar"><i style="width:' . round(100 * $v / $maxB) . '%"></i></span><span class="vv">' . $v . ' 人</span></div>';
+    $sub = 0;
+    foreach ($students as $s) if (!empty($s['lab']['count'])) $sub++;
+    $noSub = count($students) - $sub;
+
+    $body .= '<div class="two"><div><h2>提问分布</h2><div class="card">' . report_pie($buckets, 200) . '</div></div>'
+        . '<div><h2>实验数据提交</h2><div class="card">' . report_pie(['交了' => $sub, '没交' => $noSub], 200) . '</div></div></div>';
+
+    $body .= '<h2>名单</h2><div class="card"><table><thead><tr><th>学生</th><th>组</th><th>提问</th><th>数据</th></tr></thead><tbody>';
+    foreach ($ranked as $s) {
+        $body .= '<tr><td><a href="' . $e(report_student_file($s)) . '">' . $e(report_person($s)) . '</a></td>'
+            . '<td>' . $e($s['group'] ?: '—') . '</td><td>' . (int)$s['questions'] . '</td>'
+            . '<td>' . (!empty($s['lab']['count']) ? (int)$s['lab']['count'] . ' 行' : '—') . '</td></tr>';
     }
-    $body .= '</div><div><div class="chip">实验数据提交</div>';
-    $sub = 0; $nosub = 0;
-    foreach ($students as $s) { if (!empty($s['lab']['count'])) $sub++; else $nosub++; }
-    $body .= '<div class="rank"><span class="nm">交了的</span><span class="bar blue"><i style="width:' . round(100 * $sub / max(1, $sub + $nosub)) . '%"></i></span><span class="vv">' . $sub . ' 人</span></div>'
-        . '<div class="rank"><span class="nm">没交的</span><span class="bar"><i style="width:' . round(100 * $nosub / max(1, $sub + $nosub)) . '%"></i></span><span class="vv">' . $nosub . ' 人</span></div>'
-        . '<div class="empty" style="margin-top:8px">点组名进组页，点学生名进个人页，能看到每个人的原始对话。</div>'
-        . '</div></div>';
+    $body .= '</tbody></table></div>';
 
     return report_shell((string)($r['title'] ?? '课堂报表'), $sid, '', $body);
 }
@@ -241,57 +292,46 @@ function report_group_page(array $r, string $groupName, string $sid): string {
     $list = $groups[$groupName] ?? [];
     $total = 0;
     foreach ($list as $s) $total += (int)$s['questions'];
-    $maxQ = 1;
-    foreach ($list as $s) $maxQ = max($maxQ, (int)$s['questions']);
+
+    $share = [];
+    foreach ($list as $s) $share[report_person($s)] = (int)$s['questions'];
 
     $stuck = []; $mastered = []; $advice = [];
     foreach ($list as $s) {
         $sm = is_array($s['summary'] ?? null) ? $s['summary'] : [];
-        foreach ((array)($sm['stuck_points'] ?? []) as $x) if (trim((string)$x) !== '') $stuck[] = $s['name'] . '：' . $x;
-        foreach ((array)($sm['mastered'] ?? []) as $x) if (trim((string)$x) !== '') $mastered[] = $s['name'] . '：' . $x;
-        if (!empty($sm['advice'])) $advice[] = $s['name'] . '：' . $sm['advice'];
+        foreach ((array)($sm['stuck_points'] ?? []) as $x) if (trim((string)$x) !== '') $stuck[] = report_person($s) . '：' . $x;
+        foreach ((array)($sm['mastered'] ?? []) as $x) if (trim((string)$x) !== '') $mastered[] = report_person($s) . '：' . $x;
+        if (!empty($sm['advice'])) $advice[] = report_person($s) . '：' . $sm['advice'];
     }
 
     $body = '<h1>' . $e($groupName) . '</h1>'
-        . '<div class="meta">' . $e($r['title'] ?? '') . ' · ' . count($list) . ' 人 · 共 ' . $total . ' 个提问</div>';
+        . '<div class="meta">' . $e($r['title'] ?? '') . ' · ' . count($list) . ' 人 · ' . $total . ' 个提问</div>';
 
-    $body .= '<h2>组员</h2><div class="card"><table><thead><tr><th>学生</th><th>提问</th><th>组内贡献</th><th>实验数据</th><th>参与度</th></tr></thead><tbody>';
-    $shareMax = max(1, $total);
+    $body .= '<div class="two" style="margin-top:14px"><div><h2>组内提问</h2><div class="card">'
+        . report_pie($share, 200) . '</div></div><div><h2>组员</h2><div class="card"><table><thead><tr><th>学生</th><th>提问</th><th>数据</th><th>参与度</th></tr></thead><tbody>';
     foreach ($list as $s) {
         $sm = is_array($s['summary'] ?? null) ? $s['summary'] : [];
         $eng = (int)($sm['engagement'] ?? 0);
         $body .= '<tr><td><a href="' . $e(report_student_file($s)) . '">' . $e(report_person($s)) . '</a></td>'
             . '<td>' . (int)$s['questions'] . '</td>'
-            . '<td><div class="bar" style="min-width:90px"><i style="width:' . round(100 * (int)$s['questions'] / $shareMax) . '%"></i></div></td>'
             . '<td>' . (!empty($s['lab']['count']) ? (int)$s['lab']['count'] . ' 行' : '—') . '</td>'
             . '<td>' . ($eng ? str_repeat('●', $eng) . str_repeat('○', 5 - $eng) : '—') . '</td></tr>';
     }
-    $body .= '</tbody></table></div>';
+    $body .= '</tbody></table></div></div></div>';
 
-    $body .= '<h2>组内排名</h2><div class="card">';
-    $sorted = $list;
-    usort($sorted, fn($a, $b) => (int)$b['questions'] <=> (int)$a['questions']);
-    foreach ($sorted as $s) {
-        $body .= '<div class="rank"><span class="nm"><a href="' . $e(report_student_file($s)) . '">' . $e(report_person($s)) . '</a></span>'
-            . '<span class="bar"><i style="width:' . round(100 * (int)$s['questions'] / $maxQ) . '%"></i></span>'
-            . '<span class="vv">' . (int)$s['questions'] . ' 问</span></div>';
-    }
-    $body .= '</div>';
-
-    $body .= '<h2>整组情况分析</h2><div class="card">';
+    $body .= '<h2>整组情况</h2><div class="card">';
     $block = function (string $label, array $arr) use ($e) {
-        echo '<div class="chip">' . $e($label) . '</div>';
-        if (!$arr) { echo '<div class="empty">—</div>'; return; }
-        echo '<ul class="plain">';
-        foreach ($arr as $x) echo '<li>' . $e($x) . '</li>';
+        if (!$arr) return;
+        echo '<div class="chip">' . $e($label) . '</div><ul class="plain">';
+        foreach (array_slice($arr, 0, 5) as $x) echo '<li>' . $e($x) . '</li>';
         echo '</ul>';
     };
     ob_start();
-    $block('卡在哪里', array_slice($stuck, 0, 8));
-    $block('已经弄明白', array_slice($mastered, 0, 8));
-    $block('给这一组的建议', array_slice($advice, 0, 6));
-    $body .= ob_get_clean();
-    if (!$stuck && !$mastered) $body .= '<div class="empty">这一组没有提问记录，看看实验数据提交情况。</div>';
+    $block('卡在哪里', $stuck);
+    $block('已经弄明白', $mastered);
+    $block('建议', $advice);
+    $inner = ob_get_clean();
+    $body .= $inner !== '' ? $inner : '<div class="empty">这组没有对话记录。</div>';
     $body .= '</div>';
 
     return report_shell($groupName, $sid, '<span>' . $e($groupName) . '</span>', $body);
@@ -322,12 +362,19 @@ function report_student_page(array $r, array $s, string $sid): string {
         . '<div class="meta"><span class="tag g">' . $e($gname) . '</span> '
         . '<span class="chip">' . (int)$s['questions'] . ' 个提问</span>'
         . '<span class="chip">组内贡献 ' . $share . '%</span>'
-        . '<span class="chip">首次 ' . $e($when($s['first_at'] ?? null)) . ' · 最后 ' . $e($when($s['last_at'] ?? null)) . '</span></div>';
+        . '<span class="chip">' . $e($when($s['first_at'] ?? null)) . ' ~ ' . $e($when($s['last_at'] ?? null)) . '</span></div>';
 
-    // 对话
+    $body .= '<div class="two" style="margin-top:14px"><div><h2>贡献</h2><div class="card">'
+        . report_pie(['他' => max(1, (int)$s['questions']), '组内其他人' => max(1, $gTotal - (int)$s['questions'])], 180)
+        . '</div></div><div><h2>评估</h2><div class="card">'
+        . '<div class="stars">' . str_repeat('●', max(0, min(5, (int)($sm['engagement'] ?? 0)))) . str_repeat('○', 5 - max(0, min(5, (int)($sm['engagement'] ?? 0)))) . '</div>'
+        . '<div class="chip">参与度 ' . (int)($sm['engagement'] ?? 0) . ' / 5' . (!empty($sm['off_topic']) ? ' · 有跑题' : '') . '</div>'
+        . '<div class="chip">实验数据 ' . (!empty($s['lab']['count']) ? (int)$s['lab']['count'] . ' 行' : '没交') . '</div>'
+        . '</div></div></div>';
+
     $body .= '<h2>对话</h2><div class="card chat">';
     if (!$msgs) {
-        $body .= '<div class="empty">这一节没有向 AI 提问。</div>';
+        $body .= '<div class="empty">这一节没有提问。</div>';
     } else {
         foreach ($msgs as $m) {
             $isUser = (($m['role'] ?? 'user') === 'user');
@@ -338,50 +385,34 @@ function report_student_page(array $r, array $s, string $sid): string {
     }
     $body .= '</div>';
 
-    // 贡献
-    $body .= '<div class="two"><div><h2>贡献</h2><div class="card">'
-        . '<div class="rank"><span class="nm">提问</span><span class="bar"><i style="width:' . $share . '%"></i></span><span class="vv">' . $share . '%</span></div>'
-        . '<div class="chip">组内共 ' . $gTotal . ' 个提问</div>'
-        . '<div class="chip">实验数据 ' . (!empty($s['lab']['count']) ? (int)$s['lab']['count'] . ' 行' : '没交') . '</div>'
-        . '</div></div><div><h2>回顾</h2><div class="card">';
     if (!empty($sm['main_questions'])) {
-        $body .= '<div class="chip">他问过的关键问题</div><ul class="plain">';
+        $body .= '<h2>关键问题</h2><div class="card"><ul class="plain">';
         foreach ((array)$sm['main_questions'] as $q) $body .= '<li>' . $e($q) . '</li>';
-        $body .= '</ul>';
-    } else {
-        $body .= '<div class="empty">没有可归纳的问题。</div>';
+        $body .= '</ul></div>';
     }
-    $body .= '</div></div></div>';
 
-    // 亮点 / 评估 / 建议
-    $body .= '<h2>亮点</h2><div class="card">';
+    $body .= '<div class="two">';
+    $body .= '<div><h2>亮点</h2><div class="card">';
     if (!empty($sm['mastered'])) {
         $body .= '<ul class="plain">';
         foreach ((array)$sm['mastered'] as $x) $body .= '<li>' . $e($x) . '</li>';
         $body .= '</ul>';
     } elseif (!empty($sm['raw'])) {
-        $body .= '<div class="quote">' . $e(mb_substr((string)$sm['raw'], 0, 400)) . '</div>';
+        $body .= '<div class="quote">' . $e(mb_substr((string)$sm['raw'], 0, 300)) . '</div>';
     } else $body .= '<div class="empty">—</div>';
-    $body .= '</div>';
+    $body .= '</div></div>';
 
-    $eng = (int)($sm['engagement'] ?? 0);
-    $body .= '<h2>学习评估</h2><div class="card">'
-        . '<div class="stars">' . str_repeat('●', max(0, min(5, $eng))) . str_repeat('○', 5 - max(0, min(5, $eng))) . '</div>'
-        . '<div class="chip" style="margin-top:4px">参与度 ' . $eng . ' / 5'
-        . (!empty($sm['off_topic']) ? ' · <b style="color:#c0392b">有跑题</b>' : '') . '</div>';
-    if (!empty($sm['lab_problem'])) {
-        $body .= '<div class="chip">实验数据里看出的问题</div><div class="quote">' . $e($sm['lab_problem']) . '</div>';
-    }
-    $body .= '</div>';
-
-    $body .= '<h2>建议</h2><div class="card">';
+    $body .= '<div><h2>建议</h2><div class="card">';
     $body .= !empty($sm['advice']) ? '<div>' . $e($sm['advice']) . '</div>' : '<div class="empty">—</div>';
     if (!empty($sm['stuck_points'])) {
-        $body .= '<div class="chip" style="margin-top:10px">还卡着的地方</div><ul class="plain">';
+        $body .= '<div class="chip" style="margin-top:8px">还卡着</div><ul class="plain">';
         foreach ((array)$sm['stuck_points'] as $x) $body .= '<li>' . $e($x) . '</li>';
         $body .= '</ul>';
     }
-    $body .= '</div>';
+    if (!empty($sm['lab_problem'])) {
+        $body .= '<div class="chip" style="margin-top:8px">实验数据问题</div><div class="quote">' . $e($sm['lab_problem']) . '</div>';
+    }
+    $body .= '</div></div></div>';
 
     return report_shell(report_person($s), $sid, $crumb, $body);
 }
