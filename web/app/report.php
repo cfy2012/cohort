@@ -5,23 +5,68 @@
  * AI 不可用时降级为纯统计报表，保证页面永远有东西看。
  */
 
+/** 兜底：读一个学生本节最新的实验提交（live.php 没加载时用） */
+function report_lab_latest(string $sessionId, string $no): ?array {
+    $f = DATA_DIR . '/lab/' . preg_replace('/[^a-zA-Z0-9\-]/', '', $sessionId)
+       . '/' . preg_replace('/[^a-zA-Z0-9\-]/', '', $no) . '.json';
+    if (!is_file($f)) return null;
+    $d = json_read($f, []);
+    $best = null; $bestAt = '';
+    foreach ((array)($d['submissions'] ?? []) as $slug => $s) {
+        $latest = $s['latest'] ?? null;
+        if (!$latest) continue;
+        $at = (string)($latest['at'] ?? '');
+        if ($best === null || $at > $bestAt) { $best = $latest; $best['slug'] = $slug; $bestAt = $at; }
+    }
+    return $best;
+}
+
 function report_compile(string $sessionId): array {
     $session = session_get($sessionId);
     if (!$session) throw new RuntimeException('场次不存在');
     $experiment = $session['experiment'] ? experiment_get($session['experiment']) : null;
     $attendees  = $session['attendees'] ?? [];
 
+    // 有人没签到也能出报表：把分组名单和班级名单补进来，缺的标成"没参与"
+    $roster = [];
+    try {
+        foreach (students_all() as $st) $roster[(string)$st['no']] = (string)$st['name'];
+    } catch (Throwable $e) { }
+
+    $seat = [];
+    foreach ((array)$attendees as $k => $info) {
+        $no = is_array($info) && isset($info['no']) && (string)$info['no'] !== '' ? (string)$info['no'] : (string)$k;
+        $seat[$no] = trim((string)($info['name'] ?? '')) ?: ($roster[$no] ?? '');
+    }
+    foreach ((array)($session['groups'] ?? []) as $g) {
+        foreach ((array)($g['members'] ?? []) as $m) {
+            $no = (string)$m;
+            if ($no === '' || isset($seat[$no])) continue;
+            $seat[$no] = $roster[$no] ?? '';
+        }
+    }
+    if (!$seat) {
+        $cls = trim((string)($session['class'] ?? ''));
+        try {
+            foreach (students_all() as $st) {
+                if ($cls !== '' && trim((string)($st['class'] ?? '')) !== $cls) continue;
+                $seat[(string)$st['no']] = (string)$st['name'];
+            }
+        } catch (Throwable $e) { }
+    }
+    ksort($seat, SORT_NATURAL);
+
     $ai = ai_models();
     $aiOn = $ai['ok'];
 
     $perStudent = [];
-    $totals = ['students' => count($attendees), 'active' => 0, 'messages' => 0, 'exchanges' => 0];
+    $totals = ['students' => count($seat), 'active' => 0, 'messages' => 0, 'exchanges' => 0];
     $parsedSummaries = 0;
 
-    foreach ($attendees as $no => $info) {
+    foreach ($seat as $no => $name) {
         $msgs = chat_messages($sessionId, (string)$no);
         $userMsgs = array_values(array_filter($msgs, fn($m) => ($m['role'] ?? '') === 'user'));
-        $lab  = live_lab_latest($session, (string)$no);
+        $lab  = function_exists('live_lab_latest') ? live_lab_latest($session, (string)$no) : report_lab_latest($sessionId, (string)$no);
         $row = [
             'no'         => (string)$no,
             'name'       => $info['name'] ?? '',
@@ -39,7 +84,7 @@ function report_compile(string $sessionId): array {
         if (count($msgs) > 0) $totals['active']++;
 
         if ($aiOn && (count($userMsgs) > 0 || $lab)) {
-            $row['summary'] = report_summarize_student($session, $experiment, $info['name'] ?? '', $msgs, $lab);
+            $row['summary'] = report_summarize_student($session, $experiment, $name, $msgs, $lab);
             if (!empty($row['summary']['structured'])) $parsedSummaries++;
         }
         $perStudent[] = $row;
@@ -49,7 +94,6 @@ function report_compile(string $sessionId): array {
     if ($aiOn && $parsedSummaries > 0) {
         $classSummary = report_summarize_class($session, $experiment, $perStudent, $totals);
     }
-
     // 每组一份 AI 分析：整组情况、组内共性卡点、给组长/老师的建议
     $groupSummaries = [];
     if ($aiOn) {
@@ -62,9 +106,28 @@ function report_compile(string $sessionId): array {
     }
 
     $mode = ($aiOn && $parsedSummaries > 0) ? 'ai' : 'stats';
+
+    // 这一轮没跑成 AI（模型没起/超时），别把上一次已经生成好的 AI 分析覆盖没了
+    $prev = json_read(report_path($sessionId), null);
+    if ($mode === 'stats' && is_array($prev) && ($prev['mode'] ?? '') === 'ai') {
+        $old = [];
+        foreach ((array)($prev['students'] ?? []) as $ps) $old[(string)$ps['no']] = $ps['summary'] ?? null;
+        foreach ($perStudent as &$row) {
+            if (empty($row['summary']) && !empty($old[(string)$row['no']])) $row['summary'] = $old[(string)$row['no']];
+        }
+        unset($row);
+        $classSummary = $classSummary ?: ($prev['class_summary'] ?? null);
+        $groupSummaries = $groupSummaries ?: (array)($prev['group_summaries'] ?? []);
+        $keepAi = !empty($classSummary) || !empty($groupSummaries);
+        foreach ($perStudent as $row) if (!empty($row['summary']['structured'])) { $keepAi = true; break; }
+        if ($keepAi) $mode = 'ai';
+    }
+
     $note = null;
     if (!$aiOn) {
-        $note = '生成时 LM Studio 未响应，本报表仅包含统计数据';
+        $note = $mode === 'ai'
+            ? '这轮模型没响应，AI 分析沿用上一次生成的结果'
+            : '生成时 LM Studio 未响应，本报表仅包含统计数据';
     } elseif ($parsedSummaries === 0) {
         $note = 'AI 有响应，但没能输出结构化摘要（已保留原始摘要原文），可以点"立即生成报表"重试一次';
     }
@@ -170,8 +233,9 @@ function report_summarize_group(array $session, string $groupName, array $list):
     $names = [];
     $digest = '';
     foreach ($list as $s) {
-        $names[] = $s['name'] !== '' ? $s['name'] : ('学号' . $s['no']);
         $sm = is_array($s['summary'] ?? null) ? $s['summary'] : [];
+        if (empty($sm)) continue;   // 没对话、没数据的学生不进 AI 输入，省时间
+        $names[] = $s['name'] !== '' ? $s['name'] : ('学号' . $s['no']);
         $digest .= "- {$names[count($names) - 1]}（提问{$s['questions']}条，参与度" . ($sm['engagement'] ?? '-') . '）：'
                  . '卡点=' . implode('/', (array)($sm['stuck_points'] ?? []))
                  . '；已懂=' . implode('/', (array)($sm['mastered'] ?? [])) . "\n";

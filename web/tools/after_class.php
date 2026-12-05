@@ -11,6 +11,7 @@ require __DIR__ . '/../app/models.php';
 require __DIR__ . '/../app/ai.php';
 require __DIR__ . '/../app/lms.php';
 require __DIR__ . '/../app/memory.php';
+require __DIR__ . '/../app/live.php';
 require __DIR__ . '/../app/report.php';
 
 $sessionId = (string)($argv[1] ?? '');
