@@ -24,6 +24,12 @@ function report_student_file(array $s): string {
     return 'student-' . preg_replace('/[^0-9A-Za-z_-]/', '', (string)$s['no']) . '.html';
 }
 
+/** 学生页对外地址：/student/<节次>/<学号>.html */
+function report_student_url(string $sid, array $s): string {
+    $no = preg_replace('/[^0-9A-Za-z_-]/', '', (string)$s['no']);
+    return '/student/' . rawurlencode($sid) . '/' . rawurlencode($no) . '.html';
+}
+
 function report_groups(array $r): array {
     $g = [];
     foreach (($r['students'] ?? []) as $s) {
@@ -361,7 +367,7 @@ function report_class_page(array $r, string $sid): string {
         $pct = report_pct($q, $totalQ);
         $act = report_activity($s);
         $body .= '<tr><td>' . $i . '</td>'
-            . '<td><a href="' . $e(report_student_file($s)) . '">' . $e(report_person($s)) . '</a></td>'
+            . '<td><a href="' . $e(report_student_url($sid, $s)) . '">' . $e(report_person($s)) . '</a></td>'
             . '<td>' . $e(($s['group'] ?? '') !== '' ? $s['group'] : '—') . '</td>'
             . '<td>' . $q . '</td>'
             . '<td><div style="display:flex;align-items:center;gap:8px"><div class="bar" style="width:80px"><i style="width:' . max(2, $pct) . '%"></i></div><span class="chip" style="margin:0">' . $pct . '%</span></div></td>'
@@ -426,7 +432,7 @@ function report_class_page(array $r, string $sid): string {
     foreach ($ranked as $s) {
         $sm = is_array($s['summary'] ?? null) ? $s['summary'] : [];
         $eng = (int)($sm['engagement'] ?? 0);
-        $body .= '<tr><td><a href="' . $e(report_student_file($s)) . '">' . $e(report_person($s)) . '</a></td>'
+        $body .= '<tr><td><a href="' . $e(report_student_url($sid, $s)) . '">' . $e(report_person($s)) . '</a></td>'
             . '<td>' . $e(($s['group'] ?? '') !== '' ? $s['group'] : '—') . '</td>'
             . '<td>' . (int)$s['questions'] . '</td>'
             . '<td>' . (int)($s['messages'] ?? 0) . '</td>'
@@ -434,7 +440,7 @@ function report_class_page(array $r, string $sid): string {
             . '<td class="stars">' . ($eng ? str_repeat('●', $eng) : '—') . '</td>'
             . '<td>' . $e(report_when($s['first_at'] ?? null)) . '</td>'
             . '<td>' . $e(report_when($s['last_at'] ?? null)) . '</td>'
-            . '<td><a href="' . $e(report_student_file($s)) . '">看</a></td></tr>';
+            . '<td><a href="' . $e(report_student_url($sid, $s)) . '">看</a></td></tr>';
     }
     $body .= '</tbody></table></div>';
 
@@ -462,7 +468,7 @@ function report_group_page(array $r, string $groupName, string $sid): string {
     // 1 成员
     $body .= '<h2>成员</h2><div class="card"><div class="chips">';
     foreach ($list as $s) {
-        $body .= '<a class="pchip" href="' . $e(report_student_file($s)) . '">' . $e(report_person($s)) . '</a>';
+        $body .= '<a class="pchip" href="' . $e(report_student_url($sid, $s)) . '">' . $e(report_person($s)) . '</a>';
     }
     $body .= '</div></div>';
 
@@ -485,7 +491,7 @@ function report_group_page(array $r, string $groupName, string $sid): string {
         $sm = is_array($s['summary'] ?? null) ? $s['summary'] : [];
         $eng = (int)($sm['engagement'] ?? 0);
         $body .= '<tr><td>' . $i . '</td>'
-            . '<td><a href="' . $e(report_student_file($s)) . '">' . $e(report_person($s)) . '</a></td>'
+            . '<td><a href="' . $e(report_student_url($sid, $s)) . '">' . $e(report_person($s)) . '</a></td>'
             . '<td>' . (int)$s['questions'] . '</td>'
             . '<td>' . report_pct((int)$s['questions'], $total) . '%</td>'
             . '<td>' . (report_lab_rows($s) ? report_lab_rows($s) . ' 行' : '—') . '</td>'
@@ -554,7 +560,7 @@ function report_student_page(array $r, array $s, string $sid): string {
         . '<span class="chip">' . $mine . ' 个提问</span>'
         . '<span class="chip">组内贡献 ' . $share . '%</span>'
         . '<span class="chip">' . $e(report_when($s['first_at'] ?? null)) . ' ~ ' . $e(report_when($s['last_at'] ?? null)) . '</span></div></div>'
-        . '<div>' . report_export_btn('/report/' . $sid . '/' . report_student_file($s), '导出本页 Word') . '</div></div>';
+        . '<div>' . report_export_btn(report_student_url($sid, $s), '导出本页 Word') . '</div></div>';
 
     // 1 对话
     $body .= '<h2>对话</h2><div class="card chat">';

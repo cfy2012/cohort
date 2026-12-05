@@ -18,6 +18,9 @@ if (!$labHref && $experiment) $labHref = '/exp/' . $experiment['slug'];
   </div>
   <div class="flex">
     <span class="badge ok"><span class="dot"></span>上课中</span>
+    <?php if (is_file(report_path((string)$session['id']))): ?>
+    <a class="quiet small" href="/student/<?= e($session['id']) ?>/<?= e($student['no']) ?>.html" target="_blank" rel="noopener">我的学情</a>
+    <?php endif; ?>
     <a href="/logout" class="quiet small">切换</a>
   </div>
 </div>

@@ -480,54 +480,46 @@ function web_report_class(array $args): void {
 }
 
 function web_report_group(array $args): void {
-    $isTeacher = is_host_machine() || !empty($_SESSION['teacher']);
     $sid = (string)($args[0] ?? '');
     $file = (string)($args[1] ?? '');
     $r = report_load_or_404($sid);
     $g = report_group_name_by_key(report_groups($r), $file);
     if ($g === null) { http_response_code(404); echo '没有这个组'; return; }
-    // 学生只能看自己那一组，别的组一律不给看
-    if (!$isTeacher) {
-        $st = $_SESSION['student'] ?? null;
-        $myGroup = null;
-        if ($st) foreach (($r['students'] ?? []) as $row) {
-            if ((string)$row['no'] === (string)$st['no']) { $myGroup = trim((string)($row['group'] ?? '')) ?: '未分组'; break; }
-        }
-        if ($myGroup === null || $myGroup !== $g) {
-            http_response_code(403);
-            header('Content-Type: text/html; charset=utf-8');
-            echo '<meta charset="utf-8"><p style="font:16px/1.9 宋体;padding:40px">这一组不给你看。'
-               . '先回课堂页用自己的学号进班，再看自己那组的记录单。</p><p><a href="/">回课堂</a></p>';
-            return;
-        }
-    }
     if (!empty($_GET['word'])) report_send_docx($r, (string)$g, report_docx_group($r, (string)$g));
     header('Content-Type: text/html; charset=utf-8');
     echo report_group_page($r, $g, $sid);
 }
 
 function web_report_student(array $args): void {
-    $isTeacher = is_host_machine() || !empty($_SESSION['teacher']);
     $sid = (string)($args[0] ?? '');
     $file = (string)($args[1] ?? '');
     $no = preg_replace('/^student-|\.html$/', '', $file);
+    // 学生页统一挪到 /student/<节次>/<学号>.html
+    header('Location: /student/' . rawurlencode($sid) . '/' . rawurlencode((string)$no) . '.html', true, 302);
+}
+
+/** 学生页（对外统一入口 /student/<节次>/<学号>.html） */
+function web_student_report(array $args): void {
+    $sid = (string)($args[0] ?? '');
+    $no  = (string)($args[1] ?? '');
     $r = report_load_or_404($sid);
     $hit = null;
-    foreach (($r['students'] ?? []) as $s) if ((string)$s['no'] === (string)$no) { $hit = $s; break; }
+    foreach (($r['students'] ?? []) as $s) if ((string)$s['no'] === $no) { $hit = $s; break; }
     if (!$hit) { http_response_code(404); echo '没有这名学生'; return; }
-    // 学生只能看自己那一页
-    if (!$isTeacher) {
-        $st = $_SESSION['student'] ?? null;
-        if (!$st || (string)$st['no'] !== (string)$no) {
-            http_response_code(403);
-            header('Content-Type: text/html; charset=utf-8');
-            echo '<meta charset="utf-8"><p style="font:16px/1.9 宋体;padding:40px">这是别人的学情页。回课堂看自己的。</p><p><a href="/">回课堂</a></p>';
-            return;
-        }
-    }
     if (!empty($_GET['word'])) report_send_docx($r, report_person($hit), report_docx_student($r, $hit));
     header('Content-Type: text/html; charset=utf-8');
     echo report_student_page($r, $hit, $sid);
+}
+
+/** /student/<节次>：知道自己是谁就直接进自己的页 */
+function web_student_report_index(array $args): void {
+    $sid = (string)($args[0] ?? '');
+    $st = $_SESSION['student'] ?? null;
+    if ($st) {
+        header('Location: /student/' . rawurlencode($sid) . '/' . rawurlencode((string)$st['no']) . '.html', true, 302);
+        return;
+    }
+    header('Location: /', true, 302);
 }
 
 /** 老链接 /report/<节次>.html 跳到新的班级页 */

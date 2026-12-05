@@ -72,6 +72,8 @@ $routes = [
     ['GET',  '#^/report/([a-z0-9\-]+)$#', 'web_report_class'],
     ['GET',  '#^/report/([a-z0-9\-]+)/(group-[0-9]+\.html)$#', 'web_report_group'],
     ['GET',  '#^/report/([a-z0-9\-]+)/(student-[A-Za-z0-9_\-]+\.html)$#', 'web_report_student'],
+    ['GET',  '#^/student/([a-z0-9\-]+)$#',          'web_student_report_index'],
+    ['GET',  '#^/student/([a-z0-9\-]+)/([A-Za-z0-9_\-]+)\.html$#', 'web_student_report'],
     ['POST', '#^/api/admin/course/save$#', 'api_admin_course_save'],
     ['POST', '#^/api/admin/course/delete$#','api_admin_course_delete'],
     ['GET',  '#^/api/admin/network/scan$#','api_admin_network_scan'],
