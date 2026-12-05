@@ -420,9 +420,20 @@
   var clModal = document.getElementById('class-modal');
   var stModal = document.getElementById('student-modal');
 
+  function failLists(msg) {
+    ['class-list', 'stu-list'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.innerHTML = '<div class="empty">名单没读到：' + esc(msg || '服务端没响应')
+        + '<div style="margin-top:8px"><button class="btn btn-sm" id="retry-' + id + '">重新加载</button></div></div>';
+      var b = document.getElementById('retry-' + id);
+      if (b) b.addEventListener('click', function () { b.disabled = true; b.textContent = '重试中…'; readClasses(); });
+    });
+  }
+
   function readClasses() {
     return api('/api/admin/classes', null, 'GET').then(function (r) {
-      if (!r.ok) return toast(r.error || '读取班级失败', 'bad');
+      if (!r.ok) { failLists(r.error); return toast(r.error || '读取班级失败', 'bad'); }
       clData.classes = r.classes || [];
       clData.students = r.students || [];
       clData.default = r.default || '';

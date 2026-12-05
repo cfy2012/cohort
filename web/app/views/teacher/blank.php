@@ -9,7 +9,7 @@
 </head>
 <body class="theme-teacher is-plain">
 <?= $content ?>
-<script src="/assets/app.js?v=0.4.4"></script>
+<script src="/assets/app.js?v=0.4.6"></script>
 </body>
 </html>
 

@@ -2,18 +2,26 @@
 (function () {
   'use strict';
 
-  async function api(path, body, method) {
+  async function apiOnce(path, body, method, timeoutMs) {
     const opt = { method: method || (body ? 'POST' : 'GET'), headers: { 'Content-Type': 'application/json' } };
     if (body) opt.body = JSON.stringify(body);
+    let timer = null;
+    if (timeoutMs) {
+      const ac = new AbortController();
+      opt.signal = ac.signal;
+      timer = setTimeout(() => ac.abort(), timeoutMs);
+    }
     let res;
     try { res = await fetch(path, opt); }
-    catch (e) { return { ok: false, error: '网络不通：' + e.message, code: 'NET' }; }
+    catch (e) {
+      return { ok: false, error: e.name === 'AbortError' ? '请求超时' : ('网络不通：' + e.message), code: 'NET' };
+    } finally { if (timer) clearTimeout(timer); }
     let data = null;
     try { data = await res.json(); }
     catch (e) {
       data = {
         ok: false,
-        code: res.status === 404 ? 'NO_ROUTE' : 'BAD_JSON',
+        code: res.status === 404 ? 'NO_ROUTE' : (res.status >= 500 ? 'PHP_FATAL' : 'BAD_JSON'),
         error: res.status === 404
           ? '接口不存在：' + path + '（HTTP 404）'
           : '返回格式异常（HTTP ' + res.status + '）'
@@ -21,6 +29,21 @@
     }
     if (!res.ok && data && !data.error) data.error = 'HTTP ' + res.status;
     return data;
+  }
+
+  // 一次不通就重试：24 个单线程 worker 轮询，任何一个偶发卡住都不该把页面打成半张
+  async function api(path, body, method, timeoutMs) {
+    const m = method || (body ? 'POST' : 'GET');
+    const limit = m === 'GET' ? 3 : 2;
+    let last = null;
+    for (let i = 0; i < limit; i++) {
+      last = await apiOnce(path, body, m, timeoutMs || (m === 'GET' ? 20000 : 90000));
+      if (last && last.ok) return last;
+      const retriable = last && (last.code === 'NET' || last.code === 'PHP_FATAL' || /^HTTP 5/.test(last.error || ''));
+      if (!retriable) return last;
+      await new Promise(r => setTimeout(r, 300 + i * 500));
+    }
+    return last;
   }
 
   function toast(msg, kind) {

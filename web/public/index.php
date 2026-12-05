@@ -18,6 +18,33 @@ require __DIR__ . '/../app/handlers.php';
 $method = $_SERVER['REQUEST_METHOD'];
 $path   = rtrim(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), '/') ?: '/';
 
+// ---------- 执行预算：慢活（AI / 报表 / docx）给足时间，普通页面 45 秒硬顶 ----------
+// 以前 php.ini 里是 30 秒一刀切，AI 一次就 30~180 秒，超时 Fatal 半路把页面掐了，
+// 表现就是同一个页面时好时坏。这里按路由分档，php.ini 不再当裁判。
+$heavy = (bool)preg_match('#^/(report|student)/|^/api/(chat|lab/chat|asr)/|^/api/admin/(ai|report|live|students/import)#', $path);
+@set_time_limit($heavy ? 0 : 45);
+@ini_set('max_execution_time', $heavy ? '0' : '45');
+@ini_set('memory_limit', '512M');
+
+// ---------- HTML 兜底：任何 Fatal 都不要给老师一张白页 ----------
+register_shutdown_function(function () {
+    $err = error_get_last();
+    if (!$err || !in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) return;
+    if (headers_sent() && ob_get_length() > 0) return; // 已经吐出去一半了，别二次拼接
+    while (ob_get_level()) ob_end_clean();
+    if (strpos($_SERVER['REQUEST_URI'] ?? '', '/api/') === 0) return; // API 有自己的 JSON 兜底
+    if (!headers_sent()) http_response_code(500);
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!doctype html><meta charset="utf-8"><title>Cohort · 出了点问题</title>'
+       . '<body style="font:15px/1.8 -apple-system,Segoe UI,Microsoft YaHei,sans-serif;padding:48px;background:#faf8f2;color:#2b2b2b">'
+       . '<h1 style="font-size:20px">这一页没跑完</h1>'
+       . '<p style="color:#666">服务端中断了这次请求，刷新一下通常就好。要是同一页一直这样，把下面这行发给管理员：</p>'
+       . '<pre style="background:#fff;border:1px solid #e6e0d4;padding:12px;overflow:auto;font-size:12px">'
+       . htmlspecialchars($err['message'] . ' @ ' . basename($err['file']) . ':' . $err['line'], ENT_QUOTES, 'UTF-8')
+       . '</pre><p><a href="javascript:location.reload()" style="color:#8a1c1c">刷新</a> · <a href="/console" style="color:#8a1c1c">回控制台</a></p>';
+});
+
+
 // ---------- API 兜底：无论中间出什么岔子，都保证吐 JSON ----------
 // 以前任何一个 Warning / Fatal 混进输出，前端就只会看到「返回格式异常」。
 if (strpos($path, '/api/') === 0) {

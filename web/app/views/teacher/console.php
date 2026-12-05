@@ -612,8 +612,8 @@ window.COHORT_CONSOLE = {
   recKey: <?= json_encode($recommend['key']) ?>
 };
 </script>
-<script src="/assets/app.js?v=0.4.5"></script>
-<script src="/assets/console.js?v=0.7.0"></script>
+<script src="/assets/app.js?v=0.4.6"></script>
+<script src="/assets/console.js?v=0.7.1"></script>
 <script src="/assets/voice.js?v=0.2.2"></script>
 </body>
 </html>
