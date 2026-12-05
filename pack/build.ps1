@@ -48,7 +48,7 @@ Write-Host '压缩载荷（带上模型会很大，慢慢等）…'
 if (Test-Path $payload) { Remove-Item $payload -Force }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 # 不用 Compress-Archive：它在 >2GB 上容易炸，ZipFile 走 zip64，流式写
-[System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $payload, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+[System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $payload, [System.IO.Compression.CompressionLevel]::Fastest, $false)
 Write-Host ('载荷大小：' + [math]::Round((Get-Item $payload).Length/1MB) + ' MB')
 
 Write-Host '编译安装器…'

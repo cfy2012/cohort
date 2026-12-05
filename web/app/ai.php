@@ -110,11 +110,12 @@ function ai_chat(array $messages, array $opts = []): array {
             'presence_penalty'  => 0.3,
             'stream'      => false,
         ];
+        if (!empty($opts['stop']) && is_array($opts['stop'])) $payload['stop'] = array_values($opts['stop']);
         $r = http_json_request('POST', ai_base() . '/v1/chat/completions', $payload, (int)($opts['timeout'] ?? $cfg['timeout']));
         if ($r['ok']) {
             $content = trim((string)($r['data']['choices'][0]['message']['content'] ?? ''));
             if ($content !== '') {
-                return ['ok' => true, 'content' => ai_strip_echoed_context(ai_strip_self_talk(ai_trim_repeats(ai_plain_text($content)), (string)($opts['student_name'] ?? ''))), 'model' => $model, 'usage' => $r['data']['usage'] ?? null];
+                return ['ok' => true, 'content' => ai_strip_echoed_context(ai_strip_teacher_talk(ai_strip_self_talk(ai_trim_repeats(ai_plain_text($content)), (string)($opts['student_name'] ?? '')), (string)($opts['question'] ?? '')), (string)($opts['student_name'] ?? '')), 'model' => $model, 'usage' => $r['data']['usage'] ?? null];
             }
             // 推理型模型常把 token 花在思考过程上，正文为空 —— 换下一个模型再试
             $lastError = '模型返回了空内容（可能 token 预算被思考过程占满）';
@@ -221,6 +222,29 @@ function ai_strip_self_talk(string $s, string $name = ''): string {
         $punct = $m[1][0];
         $keep  = rtrim(substr($s, 0, $m[0][1])) . $punct;
         if (mb_strlen($keep) >= 4 && mb_strlen($keep) < mb_strlen($s)) $s = $keep;
+    }
+    return trim($s);
+}
+
+/** 模型有时把老师接下来的话也编出来（"老师问：…"），那不是回答，从该处整段砍掉 */
+function ai_strip_teacher_talk(string $s, string $question = ''): string {
+    if ($s === '') return $s;
+    $lines = preg_split('/\r?\n/', $s);
+    $out = [];
+    foreach ($lines as $ln) {
+        $t = trim($ln);
+        if (preg_match('/^(老师|教师|助教)\s*(问|说|：|:|$)/u', $t)) break;
+        if (preg_match('/^(同学|学生|生)\s*(问|说|：|:)/u', $t)) continue;
+        $out[] = $ln;
+    }
+    $s = trim(implode("\n", $out));
+    // 整段复读老师的问题（原句）也去掉
+    $q = trim($question);
+    if ($q !== '' && mb_strlen($q) >= 4) {
+        $pos = mb_strpos($s, $q);
+        if ($pos !== false && $pos >= mb_strlen($s) * 0.6) {
+            $s = rtrim(mb_substr($s, 0, $pos));
+        }
     }
     return trim($s);
 }

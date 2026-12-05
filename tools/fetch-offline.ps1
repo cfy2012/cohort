@@ -40,41 +40,68 @@ function Get-RemoteSize([string]$url) {
 function Fetch-Multi([string]$url, [string]$dest, [int]$parts) {
     $total = Get-RemoteSize $url
     if ($total -le 0) { throw "取不到文件大小：$url" }
-    $have = 0
-    if (Test-Path $dest) { $have = (Get-Item $dest).Length }
-    if ($have -eq $total) { Write-Host ("已完整，跳过：" + (Split-Path $dest -Leaf)); return }
-    if ($have -gt 0) { Write-Host ("发现不完整文件，重下：" + (Split-Path $dest -Leaf)); Remove-Item $dest -Force }
+    if ((Test-Path $dest) -and (Get-Item $dest).Length -eq $total) { Write-Host ("已完整，跳过：" + (Split-Path $dest -Leaf)); return }
+    if (Test-Path $dest) { Remove-Item $dest -Force -ErrorAction SilentlyContinue }
 
     $per = [math]::Ceiling($total / $parts)
-    Write-Host ("下载 " + (Split-Path $dest -Leaf) + " · " + [math]::Round($total/1MB) + " MB · " + $parts + " 线程")
+    Write-Host ("下载 " + (Split-Path $dest -Leaf) + " · " + [math]::Round($total/1MB) + " MB · " + $parts + " 段（可断点续）")
 
-    $tmp = @()
-    $jobs = @()
+    # 每段一个文件，断点在这里；上一轮下到哪就从哪继续
+    $ranges = @()
     for ($i = 0; $i -lt $parts; $i++) {
         $from = [long]$i * $per
         $to = [math]::Min($from + $per - 1, $total - 1)
         if ($from -gt $to) { continue }
         $p = "$dest.part$i"
-        $tmp += $p
-        $jobs += Start-ThreadJob -ScriptBlock {
-            param($u, $f, $t, $o)
-            & curl.exe -sL --retry 8 --retry-delay 3 --retry-all-errors -r "$f-$t" -o $o $u 2>$null
-        } -ArgumentList $url, $from, $to, $p
+        if (-not (Test-Path $p)) { [IO.File]::WriteAllBytes($p, @()) }
+        $ranges += ,@($p, $from, $to)
     }
-    $jobs | Wait-Job | Out-Null
-    $jobs | Remove-Job -Force
+
+    $round = 0
+    while ($round -lt 40) {
+        $round++
+        $pending = $ranges | Where-Object { (Get-Item $_[0]).Length -lt ($_[2] - $_[1] + 1) }
+        if (-not $pending) { break }
+
+        $jobs = @()
+        foreach ($r in $pending) {
+            $p, $from, $to = $r
+            $jobs += Start-ThreadJob -ScriptBlock {
+                param($u, $p, $from, $to)
+                $need = $to - $from + 1
+                for ($k = 0; $k -lt 8; $k++) {
+                    $have = (Get-Item $p).Length
+                    if ($have -ge $need) { break }
+                    $start = $from + $have
+                    $tmp = "$p.t"
+                    # 卡住 20 秒没速度就断，下一轮接着下
+                    & curl.exe -sL --max-time 600 --speed-limit 3000 --speed-time 20 -r "$start-$to" -o $tmp $u 2>$null
+                    if (Test-Path $tmp) {
+                        $fs = [IO.File]::Open($p, 'Append')
+                        try { $in = [IO.File]::OpenRead($tmp); $in.CopyTo($fs); $in.Dispose() } finally { $fs.Dispose() }
+                        Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+                    }
+                }
+            } -ArgumentList $url, $p, $from, $to
+        }
+        $jobs | Wait-Job | Out-Null
+        $jobs | Remove-Job -Force
+
+        $got = ($ranges | ForEach-Object { (Get-Item $_[0]).Length } | Measure-Object -Sum).Sum
+        Write-Host ("  进度 " + [math]::Round($got/1MB) + " / " + [math]::Round($total/1MB) + " MB")
+    }
 
     $fs = [IO.File]::Create($dest)
     try {
-        foreach ($p in $tmp) {
-            $in = [IO.File]::OpenRead($p)
+        foreach ($r in $ranges) {
+            $in = [IO.File]::OpenRead($r[0])
             try { $in.CopyTo($fs) } finally { $in.Dispose() }
         }
     } finally { $fs.Dispose() }
-    foreach ($p in $tmp) { Remove-Item $p -Force -ErrorAction SilentlyContinue }
 
     $got = (Get-Item $dest).Length
-    if ($got -ne $total) { throw ("大小不对：" + $got + " / " + $total + "，重跑一次") }
+    if ($got -ne $total) { throw ("大小不对：" + $got + " / " + $total + "，重跑一次会接着下") }
+    foreach ($r in $ranges) { Remove-Item $r[0] -Force -ErrorAction SilentlyContinue }
     Write-Host ("完成：" + (Split-Path $dest -Leaf))
 }
 

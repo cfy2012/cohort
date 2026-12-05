@@ -221,12 +221,18 @@ function live_ask(array $session, ?array $group, string $question, array $groups
         }
         $ctx = $lines ? implode("\n", $lines) : '（还没有学生进课堂）';
     }
-    $sys = '你是随堂 AI 助教，正帮老师分析课堂实时数据。回答要短、直接、可执行，'
-         . '基于给出的数据说话，数据不足就直说。不用 Markdown。';
-    $user = "课程《{$session['title']}》\n以下实时学情：\n{$ctx}\n\n老师问：{$question}";
+    $sys = '你是随堂 AI 助教，正在回答老师关于课堂实时数据的追问。'
+         . '只输出你对老师的回答本身：短、直接、可执行，数据不足就直说。不用 Markdown。'
+         . '不要复述老师的问题，不要在回答里写「老师问：」「老师：」这类对话标签，'
+         . '不要自问自答，不要替老师接着往下说。';
+    $user = "课程《{$session['title']}》\n以下实时学情：\n{$ctx}\n\n老师的追问：{$question}";
     $r = ai_chat([
         ['role' => 'system', 'content' => $sys],
         ['role' => 'user',   'content' => $user],
-    ], ['temperature' => 0.3, 'max_tokens' => 500]);
+    ], [
+        'temperature' => 0.3, 'max_tokens' => 500,
+        'question'    => $question,
+        'stop'        => ["\n老师问", "\n老师：", "\n老师:", "\n\n老师"],
+    ]);
     return ['ok' => $r['ok'], 'reply' => $r['ok'] ? trim($r['content']) : '', 'error' => $r['error'] ?? null];
 }
