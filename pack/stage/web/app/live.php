@@ -204,11 +204,23 @@ function live_analyze_overall(array $session, array $groups, bool $force = false
     return $note;
 }
 
-/** 老师对某组追问（AI 对话） */
-function live_ask(array $session, ?array $group, string $question): array {
-    $ctx = $group ? live_group_context($session, $group) : '全班实时数据：' . implode("\n", array_map(
-        fn($g) => $g['name'] . ' 提问' . $g['questions'] . ' 提交' . $g['lab_subs'], (array)($session['groups'] ?? [])
-    ));
+/** 老师对某组追问（AI 对话）；$group 为空时按全班答 */
+function live_ask(array $session, ?array $group, string $question, array $groups = []): array {
+    if ($group) {
+        $ctx = live_group_context($session, $group);
+    } else {
+        $lines = [];
+        foreach ($groups as $g) {
+            $lines[] = $g['name'] . '：' . $g['headcount'] . ' 人，到课 ' . $g['joined']
+                     . '，提问 ' . $g['questions'] . ' 条，交实验 ' . $g['lab_subs'] . '/' . $g['headcount'];
+            foreach ($g['students'] as $s) {
+                $lines[] = '  - ' . ($s['name'] ?: ('#' . $s['no'])) . '：提问 ' . $s['questions']
+                         . ($s['lab_count'] > 0 ? '，实验 ' . $s['lab_count'] . ' 行' : '，未交实验')
+                         . ($s['online'] ? '' : '（离线）');
+            }
+        }
+        $ctx = $lines ? implode("\n", $lines) : '（还没有学生进课堂）';
+    }
     $sys = '你是随堂 AI 助教，正帮老师分析课堂实时数据。回答要短、直接、可执行，'
          . '基于给出的数据说话，数据不足就直说。不用 Markdown。';
     $user = "课程《{$session['title']}》\n以下实时学情：\n{$ctx}\n\n老师问：{$question}";

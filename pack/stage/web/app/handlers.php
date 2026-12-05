@@ -1645,7 +1645,7 @@ function api_admin_live_ask(array $args): void {
     $gid = (string)($in['group_id'] ?? '');
     $group = null;
     foreach ($snap['groups'] as $g) if ($g['id'] === $gid) { $group = $g; break; }
-    $r = live_ask($session, $group, $q);
+    $r = live_ask($session, $group, $q, $snap['groups']);
     json_out($r);
 }
 

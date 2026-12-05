@@ -348,6 +348,9 @@ namespace CohortSetup
             {
                 Step("安装模型文件…", 45);
                 InstallModels(aiDir, tierId);
+            }
+            if (withLms || withModels)
+            {
                 Step("让 LM Studio 找到模型目录…", 80);
                 LinkModelsDir(aiDir);
             }
@@ -413,7 +416,14 @@ namespace CohortSetup
             foreach (string c in cands) if (File.Exists(c)) { exe = c; break; }
             if (exe == null)
             {
-                Log("安装包里没有 LM Studio 安装器，跳过。可稍后在「AI 引擎」页手动装。");
+                // 包里没带安装器：用 LM Studio 官方脚本装引擎（lms.exe / llmster），全程静默
+                Log("包里没带 LM Studio 安装器，改用官方脚本自动安装引擎（不弹窗，几分钟）…");
+                string args = "-NoProfile -ExecutionPolicy Bypass -Command \""
+                    + "$env:LMS_PRINT_QUIET=1; $env:LMS_NO_MODIFY_PATH=1; "
+                    + "iwr -useb https://lmstudio.ai/install.ps1 | iex\"";
+                RunWait("powershell.exe", args, 20 * 60 * 1000);
+                if (IsLmsInstalled()) Log("LM Studio 引擎已就位（lms.exe）");
+                else Log("自动安装未成功。可下载 LM Studio 安装器放到 lms\\ 后重跑，或在控制台「AI 引擎」页手动装。");
                 return;
             }
             string lmsDir = Path.Combine(aiDir, "LM Studio");
