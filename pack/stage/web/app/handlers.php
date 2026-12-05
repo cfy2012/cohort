@@ -1649,8 +1649,26 @@ function api_admin_live_ask(array $args): void {
     json_out($r);
 }
 
-function api_status(array $args): void {
-    $session = session_current();
+/** 从控制台停掉本机所有服务（PHP 工作进程 / Caddy / AI）。讲台没有窗口，这是唯一的"退出"。 */
+function api_admin_shutdown(array $args): void {
+    require_teacher();
+    $pidFile = COHORT_ROOT . '/runtime/pids.txt';
+    $pids = [];
+    if (is_file($pidFile)) {
+        foreach (file($pidFile, FILE_IGNORE_NEW_LINES) as $line) {
+            $pid = (int)trim($line);
+            if ($pid > 1) $pids[] = $pid;
+        }
+    }
+    $count = count($pids);
+
+    // 真正的杀进程交给驻留的 Cohort.exe（它盯着这个标记文件），PHP 只负责落下标记就回话
+    @file_put_contents(COHORT_ROOT . '/runtime/stop.flag', (string)time());
+
+    json_out(['ok' => true, 'stopped' => $count, 'message' => '服务已停止，共 ' . $count . ' 个进程']);
+}
+
+function api_status(array $args): void {    $session = session_current();
     $ai = ai_models();
     json_out([
         'ok'      => true,

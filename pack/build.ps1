@@ -16,6 +16,7 @@ Copy-Item web        "$stage\web"        -Recurse
 Copy-Item experiments "$stage\experiments" -Recurse
 Copy-Item runtime\php   "$stage\runtime\php"   -Recurse
 Copy-Item runtime\caddy "$stage\runtime\caddy" -Recurse
+Copy-Item runtime\tools "$stage\runtime\tools" -Recurse
 foreach ($f in @('README.md','LICENSE','使用说明.md')) {
   if (Test-Path $f) { Copy-Item $f "$stage\$f" }
 }

@@ -10,6 +10,19 @@ $live = $live ?? false;
 $att = $attendees ?? [];
 $cw = $network['counts'] ?? [];
 $aiOk = !empty($ai['ok']);
+
+// 名单人数：班名单为空时，退到本节分组里的人，别让老师看着「0 人」发懵
+$rosterN = count($students);
+if ($rosterN === 0 && $live) {
+    $seenNos = [];
+    foreach ((array)($S['groups'] ?? []) as $g) {
+        foreach ((array)($g['members'] ?? []) as $m) {
+            $no = is_array($m) ? (string)($m['no'] ?? '') : (string)$m;
+            if ($no !== '') $seenNos[$no] = true;
+        }
+    }
+    $rosterN = count($seenNos);
+}
 ?>
 <!DOCTYPE html>
 <html lang="zh-CN">
@@ -74,7 +87,7 @@ $aiOk = !empty($ai['ok']);
     <div class="stat">
       <div class="label">在场学生</div>
       <div class="value" id="st-count"><?= count($att) ?></div>
-      <div class="sub" id="st-count-sub">名单共 <?= count($students) ?> 人</div>
+      <div class="sub" id="st-count-sub">名单共 <?= $rosterN ?> 人</div>
     </div>
     <div class="stat">
       <div class="label">提问总数</div>
@@ -83,7 +96,7 @@ $aiOk = !empty($ai['ok']);
     </div>
     <div class="stat">
       <div class="label">网络</div>
-      <div class="value" style="font-size:16px;line-height:1.5"><?= (int)($cw['student_total'] ?? 0) ?> / <?= (int)count($students) ?></div>
+      <div class="value" style="font-size:16px;line-height:1.5"><?= (int)($cw['student_total'] ?? 0) ?> / <?= (int)$rosterN ?></div>
       <div class="sub">已进班 / 名单</div>
     </div>
   </div>
@@ -270,6 +283,18 @@ $aiOk = !empty($ai['ok']);
     <div class="ip-grid" id="ip-grid"><?= console_ip_grid_html($network) ?></div>
     <div id="net-offgrid"></div>
     <p class="small muted mt16">学生端每发一次消息就刷新一次在线时间，超过 2 分钟没动静算离线。</p>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2>本机服务</h2>
+      <span class="badge ok"><span class="dot"></span>运行中</span>
+    </div>
+    <p class="small muted">讲台没有独立窗口，服务在后台跑；关掉这个浏览器页面不影响上课。要彻底停掉，用下面这个按钮。</p>
+    <div class="flex mt16">
+      <button class="btn" id="btn-stop-svc">停止本机服务</button>
+      <span class="hint" id="stop-svc-msg"></span>
+    </div>
   </div>
 </section>
 

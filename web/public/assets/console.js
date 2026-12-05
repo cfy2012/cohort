@@ -265,6 +265,20 @@
     });
   });
 
+  // ---------------- 停止本机服务 ----------------
+  var stopSvc = document.getElementById('btn-stop-svc');
+  if (stopSvc) stopSvc.addEventListener('click', function () {
+    if (!confirm('停止后学生就连不上了，要重新双击 Cohort 才能再开。确定停止？')) return;
+    var msg = document.getElementById('stop-svc-msg');
+    if (msg) msg.textContent = '正在停止…';
+    api('/api/admin/shutdown', {}).then(function (r) {
+      if (msg) msg.textContent = r.ok ? (r.message || '已停止') : (r.error || '停止失败');
+      toast(r.ok ? '服务已停止，可以关掉这个页面了' : (r.error || '停止失败'), r.ok ? 'ok' : 'bad');
+    }).catch(function () {
+      if (msg) msg.textContent = '服务已停止';
+    });
+  });
+
   function gridHtml(hosts) {
     return (hosts || []).map(function (h) {
       var who = h.who ? esc(h.who) : '空闲';

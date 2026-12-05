@@ -101,6 +101,7 @@ $routes = [
     ['GET',  '#^/api/admin/live$#',         'api_admin_live'],
     ['POST', '#^/api/admin/live/analyze$#', 'api_admin_live_analyze'],
     ['POST', '#^/api/admin/live/ask$#',     'api_admin_live_ask'],
+    ['POST', '#^/api/admin/shutdown$#',     'api_admin_shutdown'],
     ['GET',  '#^/api/ping$#',              'api_ping'],
     ['GET',  '#^/api/status$#',            'api_status'],
     ['GET',  '#^/api/ai/models$#',         'api_ai_models'],
