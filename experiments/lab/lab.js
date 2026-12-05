@@ -295,14 +295,36 @@
     App.canvas.style.width = w + 'px';
     App.canvas.style.height = h + 'px';
     var scale = Math.min(w / DESIGN.w, h / DESIGN.h);
-    App.view = { scale: scale, offX: (w - DESIGN.w * scale) / 2, offY: (h - DESIGN.h * scale) / 2, dpr: dpr, w: w, h: h };
+    var prev = App.view || {};
+    App.view = {
+      scale: scale, offX: (w - DESIGN.w * scale) / 2, offY: (h - DESIGN.h * scale) / 2,
+      dpr: dpr, w: w, h: h,
+      // 双指缩放/平移的状态：窗口大小变了也要留着，别一改尺寸就跳回原样
+      z: prev.z || 1, px: prev.px || 0, py: prev.py || 0
+    };
+  }
+
+  /** 双指缩放后把视图夹住，别把实验台拖出屏幕外面 */
+  function clampView() {
+    var v = App.view;
+    var W = DESIGN.w * v.scale * v.z, H = DESIGN.h * v.scale * v.z;
+    if (W <= v.w) v.px = 0;
+    else v.px = Math.min(-v.offX, Math.max(v.w - v.offX - W, v.px));
+    if (H <= v.h) v.py = 0;
+    else v.py = Math.min(-v.offY, Math.max(v.h - v.offY - H, v.py));
+  }
+
+  function resetView() {
+    if (!App.view) return;
+    App.view.z = 1; App.view.px = 0; App.view.py = 0;
   }
 
   function toDesign(ev) {
     var r = App.canvas.getBoundingClientRect();
+    var v = App.view, s = v.scale * v.z;
     return {
-      x: (ev.clientX - r.left - App.view.offX) / App.view.scale,
-      y: (ev.clientY - r.top - App.view.offY) / App.view.scale
+      x: (ev.clientX - r.left - v.offX - v.px) / s,
+      y: (ev.clientY - r.top - v.offY - v.py) / s
     };
   }
 
@@ -313,7 +335,8 @@
     ctx.clearRect(0, 0, App.canvas.width, App.canvas.height);
     paintPaper(ctx, App.canvas.width, App.canvas.height);
 
-    ctx.setTransform(v.dpr * v.scale, 0, 0, v.dpr * v.scale, v.dpr * v.offX, v.dpr * v.offY);
+    var zs = v.scale * (v.z || 1);
+    ctx.setTransform(v.dpr * zs, 0, 0, v.dpr * zs, v.dpr * (v.offX + (v.px || 0)), v.dpr * (v.offY + (v.py || 0)));
     ctx.save();
     // 实验台范围
     if (App.inst && App.inst.draw) {
@@ -1005,10 +1028,45 @@
   function bindCanvas() {
     var cv = App.canvas;
     var dragging = false;
-    var activeId = null;          // 只认第一根手指：第二根按下去不打断正在拖的东西
+    var activeId = null;          // 单指编辑：只认一根手指，第二根不打断正在拖的元件
+    var pts = {};                 // 画布上当前按着的手指
+    var pinch = null;             // 双指缩放/平移的起始状态
+    var lastTap = 0, tapX = 0, tapY = 0;
+    var dragStartX = 0, dragStartY = 0;
+
+    function ptCount() { return Object.keys(pts).length; }
+    function twoPts() {
+      var ids = Object.keys(pts);
+      return [pts[ids[0]], pts[ids[1]]];
+    }
 
     cv.addEventListener('pointerdown', function (e) {
       if (!App.inst || !App.inst.down) return;
+      pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+
+      // 两根手指同时按在画布上 = 缩放/平移。第一根手指还没移动过的话，让位给缩放，
+      // 免得学生两指一捏反而把元件拽歪。
+      var moved = dragging ? Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) : 0;
+      if (ptCount() === 2 && (!dragging || moved < 10)) {
+        if (dragging) { dragging = false; activeId = null; }
+        var t = twoPts();
+        var midX = (t[0].x + t[1].x) / 2, midY = (t[0].y + t[1].y) / 2;
+        var r = cv.getBoundingClientRect();
+        var v = App.view;
+        pinch = {
+          d0: Math.max(1, Math.hypot(t[0].x - t[1].x, t[0].y - t[1].y)),
+          z0: v.z || 1,
+          // 记录起始时中点下面是实验台的哪个位置，缩放时钉住它
+          ax: (midX - r.left - v.offX - (v.px || 0)) / (v.scale * (v.z || 1)),
+          ay: (midY - r.top - v.offY - (v.py || 0)) / (v.scale * (v.z || 1))
+        };
+        activeId = null;
+        try { cv.setPointerCapture(e.pointerId); } catch (err) { }
+        e.preventDefault();
+        return;
+      }
+      if (ptCount() > 1) return;
+
       if (activeId !== null) return;              // 已经有手指在拖了，忽略新的触点
       activeId = e.pointerId;
       var p = toDesign(e);
@@ -1023,11 +1081,27 @@
           taken = App.inst.down({ x: p.x + offs[oi][0], y: p.y + offs[oi][1] }, e);
         }
       }
-      if (taken !== false) { dragging = true; e.preventDefault(); }
+      if (taken !== false) { dragging = true; dragStartX = e.clientX; dragStartY = e.clientY; e.preventDefault(); }
       else { activeId = null; }
     }, { passive: false });
 
     cv.addEventListener('pointermove', function (e) {
+      if (pts[e.pointerId]) { pts[e.pointerId].x = e.clientX; pts[e.pointerId].y = e.clientY; }
+      if (pinch && ptCount() >= 2) {
+        var t = twoPts();
+        var midX = (t[0].x + t[1].x) / 2, midY = (t[0].y + t[1].y) / 2;
+        var d = Math.max(1, Math.hypot(t[0].x - t[1].x, t[0].y - t[1].y));
+        var v = App.view;
+        var z = Math.max(1, Math.min(4, pinch.z0 * d / pinch.d0));
+        var r = cv.getBoundingClientRect();
+        v.z = z;
+        // 手指中点下面那个实验台位置保持不动
+        v.px = (midX - r.left) - v.offX - pinch.ax * v.scale * z;
+        v.py = (midY - r.top) - v.offY - pinch.ay * v.scale * z;
+        clampView();
+        e.preventDefault();
+        return;
+      }
       var p = toDesign(e);
       if (activeId !== null && e.pointerId !== activeId) return;
       if (dragging && App.inst && App.inst.move) { App.inst.move(p, e); e.preventDefault(); }
@@ -1039,16 +1113,34 @@
     }, { passive: false });
 
     cv.addEventListener('pointerup', function (e) {
+      var wasPinch = !!pinch;
+      delete pts[e.pointerId];
+      if (pinch) { if (ptCount() < 2) pinch = null; }
+      if (wasPinch) {
+        dragging = false; activeId = null;
+        try { cv.releasePointerCapture(e.pointerId); } catch (err) { }
+        return;
+      }
       if (activeId !== null && e.pointerId !== activeId) return;
       var p = toDesign(e);
+      var wasDrag = dragging;
       if (dragging && App.inst && App.inst.up) App.inst.up(p, e);
       dragging = false;
       activeId = null;
       try { cv.releasePointerCapture(e.pointerId); } catch (err) { }
+      // 双击空白处：缩放归位（点到元件上的双击不算）
+      var now = Date.now();
+      if (!wasDrag && Math.hypot(e.clientX - tapX, e.clientY - tapY) < 14) {
+        if (now - lastTap < 320) { resetView(); toast('视图已复位'); lastTap = 0; }
+        else { lastTap = now; }
+      } else { lastTap = 0; }
+      tapX = e.clientX; tapY = e.clientY;
     });
 
     // 手指被系统手势/来电打断：当作松手，别让元件卡在拖拽状态
     cv.addEventListener('pointercancel', function (e) {
+      delete pts[e.pointerId];
+      if (pinch && ptCount() < 2) pinch = null;
       if (activeId !== null && e.pointerId !== activeId) return;
       if (dragging && App.inst && App.inst.up) { try { App.inst.up(toDesign(e), e); } catch (err) { } }
       dragging = false;
