@@ -161,10 +161,8 @@ function jsonl_read(string $file): array {
  * 不再弹登录框、不用记口令。老师在「设置」里勾上「需要口令」才退回登录流程。
  */
 function is_teacher(): bool {
-    // 老师那台电脑（本机回环 / 本机局域网 IP / 本机发过凭证）直接放行，不用再输口令；
-    // 别的机器开了「需要口令」才要登录。
-    if (is_host_machine()) return true;
-    return ($_SESSION['teacher'] ?? false) === true;
+    // 讲台不做身份拦截：教室里谁打开 /console 就是讲台，不再弹「这不是讲台」。
+    return true;
 }
 
 /** 这台浏览器是不是教师机：本机直连，或之前在本机打开过讲台留下的 cookie */
