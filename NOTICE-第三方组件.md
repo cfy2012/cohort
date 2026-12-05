@@ -40,4 +40,21 @@ powershell -c "irm https://lmstudio.ai/install.ps1 | iex"
 https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF
 ```
 
+## 怎么联系我（权利人异议通道）
+
+按优先级，任选一条，都会看到：
+
+1. **开 issue（最快，推荐）**
+   <https://github.com/cfy2012/cohort/issues/new?title=%5Bthird-party%5D%20>
+   标题已经预填好 `[third-party]`，正文写清楚要移除哪个组件/哪个 Release 就行，不用长篇。
+2. **已有 issue 里点名**
+   在仓库任意 issue 里 `@cfy2012`，我看到会回。
+3. **GitHub 主页**
+   <https://github.com/cfy2012> —— 我只有这一个公开身份，没有小号，也没有别的分发渠道。
+
+收到后的动作是固定的：**24 小时内**删掉对应 Release 资产 + 仓库内文件，在 Release 说明里写一句"应权利人要求移除"，不解释、不争辩、不私下拉扯。
+
+> 如果用的是 GitHub 默认设置，issue 会发到账号绑定邮箱；担心漏看的话，仓库右侧 Watch → All Activity 打开即可。
+> 需要邮件或其它正式函件渠道，在 issue 里留一句，我会另行提供。
+
 联系与异议：在本仓库开 issue（标题前缀 `[third-party]`），24 小时内处理。
