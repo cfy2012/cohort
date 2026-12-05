@@ -614,7 +614,7 @@ window.COHORT_CONSOLE = {
 </script>
 <script src="/assets/app.js?v=0.4.5"></script>
 <script src="/assets/console.js?v=0.6.0"></script>
-<script src="/assets/voice.js?v=0.1.1"></script>
+<script src="/assets/voice.js?v=0.2.2"></script>
 </body>
 </html>
 <?php
