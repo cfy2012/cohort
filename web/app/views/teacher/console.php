@@ -10,6 +10,7 @@ $live = $live ?? false;
 $att = $attendees ?? [];
 $cw = $network['counts'] ?? [];
 $aiOk = !empty($ai['ok']);
+$aiCfg = config()['ai'] ?? [];
 
 // 名单人数：班名单为空时，退到本节分组里的人，别让老师看着「0 人」发懵
 $rosterN = count($students);
@@ -315,7 +316,7 @@ if ($rosterN === 0 && $live) {
               <div class="ttl"><?= e($r['title']) ?></div>
               <div class="sub"><?= e(date('m 月 d 日 H:i', strtotime($r['generated_at']))) ?> · <?= (int)($r['totals']['students'] ?? 0) ?> 人 · 提问 <?= (int)($r['totals']['exchanges'] ?? 0) ?> 条 · <?= $r['mode'] === 'ai' ? 'AI 归纳' : '仅统计' ?></div>
             </div>
-            <span class="small" style="color:var(--accent)">查看 →</span>
+            <a class="small" style="color:var(--accent);text-decoration:none" href="/report/<?= e($r['session_id']) ?>.html" target="_blank" rel="noopener">打开报表 →</a>
           </div>
         <?php endforeach; ?>
       </div>
@@ -341,6 +342,34 @@ if ($rosterN === 0 && $live) {
     </div>
     <div class="mt16">
       <div class="log-box" id="task-log">（没有正在跑的任务）</div>
+    </div>
+    <div class="mt16" style="border-top:1px solid #eee;padding-top:14px">
+      <div class="card-head" style="margin-bottom:10px">
+        <h3 style="font-size:13.5px;margin:0">云端模型 API（不想装本机模型就填这里）</h3>
+        <span class="badge" id="cloud-badge">未配置</span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <label style="display:flex;flex-direction:column;gap:4px">
+          <span class="hint">接口地址（OpenAI 兼容，通常以 /v1 结尾）</span>
+          <input class="input" id="ai-base" placeholder="https://api.deepseek.com/v1" autocomplete="off" value="<?= e($aiCfg['base_url'] ?? '') ?>">
+        </label>
+        <label style="display:flex;flex-direction:column;gap:4px">
+          <span class="hint">模型名</span>
+          <input class="input" id="ai-model" placeholder="deepseek-chat / qwen-plus / gpt-4o-mini" autocomplete="off" value="<?= e($aiCfg['model'] ?? '') ?>">
+        </label>
+        <label style="display:flex;flex-direction:column;gap:4px;grid-column:1/-1">
+          <span class="hint">API Key（明文保存，方便当面核对；只存在本机 data/config.json）</span>
+          <div class="flex" style="gap:6px">
+            <input class="input" id="ai-key" type="text" placeholder="sk-..." autocomplete="off" style="flex:1;font-family:ui-monospace,Consolas,monospace" value="<?= e($aiCfg['api_key'] ?? '') ?>">
+            <button class="btn btn-sm" id="btn-key-eye">隐藏</button>
+          </div>
+        </label>
+      </div>
+      <div class="flex mt16" style="gap:8px;align-items:center">
+        <button class="btn btn-primary btn-sm" id="btn-cloud-save">保存并测试</button>
+        <button class="btn btn-sm" id="btn-cloud-local">切回本机模型</button>
+        <span class="hint" id="cloud-state"></span>
+      </div>
     </div>
     <div class="card-head mt16"><h3 style="font-size:13.5px;margin:0">本机模型</h3>
       <div class="flex">

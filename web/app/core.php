@@ -56,6 +56,9 @@ function config(): array {
         'ai' => [
             'base_url'    => 'http://127.0.0.1:1234',
             'model'       => '',          // 留空 = 自动取 /v1/models 第一个
+            'api_key'     => '',          // 云端 API Key（本机 LM Studio 留空）
+            'key_header'  => 'Authorization',
+            'key_prefix'  => 'Bearer ',
             'temperature' => 0.4,
             'max_tokens'  => 700,
             'timeout'     => 180,
@@ -158,12 +161,39 @@ function jsonl_read(string $file): array {
  * 不再弹登录框、不用记口令。老师在「设置」里勾上「需要口令」才退回登录流程。
  */
 function is_teacher(): bool {
-    if (empty(config()['login_required'])) return true;
-    return ($_SESSION['teacher'] ?? false) === true;
+    if (!empty(config()['login_required'])) {
+        return ($_SESSION['teacher'] ?? false) === true;
+    }
+    // 免口令 ≠ 谁都能进讲台：只有教师机（本机访问过 /console 会拿到这台机器的凭证）才算老师
+    return is_host_machine() || ($_SESSION['teacher'] ?? false) === true;
+}
+
+/** 这台浏览器是不是教师机：本机直连，或之前在本机打开过讲台留下的 cookie */
+function is_host_machine(): bool {
+    static $host = null;
+    if ($host !== null) return $host;
+
+    $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    $local = ($ip === '127.0.0.1' || $ip === '::1' || $ip === '' || $ip === 'localhost');
+    if ($local) {
+        // 本机第一次打开讲台：发一张长期凭证，之后用局域网 IP 打开也算教师机
+        if (empty($_COOKIE['cohort_host'])) {
+            @setcookie('cohort_host', '1', time() + 86400 * 365, '/', '', false, true);
+            $_COOKIE['cohort_host'] = '1';
+        }
+        return $host = true;
+    }
+    return $host = (!empty($_COOKIE['cohort_host']));
 }
 
 function require_teacher(): void {
-    if (!is_teacher()) redirect('/teacher');
+    if (!is_teacher()) {
+        // 学生机不该看到讲台：直接说清楚，别把人往登录页里带
+        if (!empty($_COOKIE['cohort_student']) || current_student()) redirect('/');
+        http_response_code(403);
+        render('teacher/not_host');
+        exit;
+    }
     // 身份已读出来，立刻放开会话锁：老师端会并发打好几个接口，
     // 只要有一个慢请求（比如探 AI 环境）握着锁，新建班级这种请求就会一直排队。
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();

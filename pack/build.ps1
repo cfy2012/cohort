@@ -34,7 +34,7 @@ if (Test-Path $payload) { Remove-Item $payload -Force }
 Compress-Archive -Path "$stage\*" -DestinationPath $payload -CompressionLevel Optimal
 
 Write-Host '编译安装器…'
-$out = 'dist\Cohort-Setup-1.1.0.exe'
+$out = 'dist\Cohort-Setup-1.1.2.exe'
 & $csc /nologo /target:winexe /out:$out /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/resource:$payload,payload" pack\Setup.cs
 if ($LASTEXITCODE -ne 0) { throw 'csc 编译安装器失败' }
 

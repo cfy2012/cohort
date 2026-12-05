@@ -1263,3 +1263,18 @@
 
   window.addEventListener('load', boot);
 })();
+
+/* ---------------- 窄屏：右侧记录/AI 面板做成抽屉 ---------------- */
+(function () {
+  var t = document.getElementById('side-toggle');
+  if (!t) return;
+  var mask = document.getElementById('side-mask');
+  function close() { document.body.classList.remove('side-open'); }
+  t.addEventListener('click', function (e) {
+    e.preventDefault();
+    document.body.classList.toggle('side-open');
+  });
+  if (mask) mask.addEventListener('click', close);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+
+})();

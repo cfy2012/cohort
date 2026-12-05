@@ -63,7 +63,10 @@
       repBtn.disabled = false;
       repBtn.textContent = '立即生成报表';
       if (!r.ok) return toast(r.error || '生成失败', 'bad');
-      toast('报表已生成，去「报表」页查看', 'ok');
+      var sid = repBtn.getAttribute('data-session');
+      toast('报表已生成，正在打开', 'ok');
+      // 报表是一份独立 HTML：新标签页打开，能投屏、能存档、能发给教研组
+      window.open('/report/' + sid + '.html', '_blank');
       setTimeout(function () { location.reload(); }, 800);
     });
   });
@@ -985,6 +988,7 @@
       liveAnalyzing[g.id] = false;
       liveSig[g.id] = sig;
       if (r && r.ok && r.note) {
+        r.note.q = g.questions;
         liveNotes.groups = liveNotes.groups || {};
         liveNotes.groups[g.id] = r.note;
         renderLive();
@@ -1009,6 +1013,9 @@
       var note = (liveNotes.groups || {})[g.id];
       var never = !note || (!note.text && note.ok !== false);
       var changed = liveSig[g.id] !== sig;
+      // 再兜一层：只要这组的问题数比上次点评时多，就必须重算（有的缓存签名算不出来）
+      var noteQ = note && typeof note.q === 'number' ? note.q : -1;
+      if (noteQ >= 0 && g.questions > noteQ) changed = true;
       if (never || changed) pending.push({ g: g, sig: sig });
     });
     if (!pending.length) { liveMaybeOverall(); return; }
@@ -1033,7 +1040,7 @@
     liveAnalyzeOverall(false);
   }
 
-  function startLive() { if (liveTimer) return; liveFetch(); liveTimer = setInterval(liveFetch, 6000); }
+  function startLive() { if (liveTimer) return; liveFetch(); liveTimer = setInterval(liveFetch, 4000); }
 
   var liveRefresh = document.getElementById('live-refresh');
   if (liveRefresh) liveRefresh.addEventListener('click', function () { liveFetch(); });
@@ -1104,4 +1111,54 @@
       });
     }, 900);
   });
+})();
+
+/* ---------------- 云端模型 API：明晃晃的 Key，填完就能用 ---------------- */
+(function () {
+  var base = document.getElementById('ai-base');
+  if (!base) return;
+  var keyEl = document.getElementById('ai-key');
+  var modelEl = document.getElementById('ai-model');
+  var badge = document.getElementById('cloud-badge');
+  var state = document.getElementById('cloud-state');
+
+  function refreshBadge() {
+    var cloud = (base.value.indexOf('127.0.0.1') < 0 && base.value.indexOf('localhost') < 0) && keyEl.value.trim() !== '';
+    badge.textContent = cloud ? ('云端 · ' + (modelEl.value || '未填模型')) : '本机模型';
+    badge.className = 'badge' + (cloud ? ' ok' : '');
+  }
+  refreshBadge();
+
+  document.getElementById('btn-key-eye').addEventListener('click', function () {
+    var hide = keyEl.type === 'text';
+    keyEl.type = hide ? 'password' : 'text';
+    this.textContent = hide ? '显示' : '隐藏';
+  });
+
+  function save(cb) {
+    api('/api/admin/settings', {
+      ai: { base_url: base.value.trim(), api_key: keyEl.value.trim(), model: modelEl.value.trim() }
+    }).then(function (r) {
+      if (!r.ok) { state.textContent = '保存失败：' + (r.error || ''); return; }
+      refreshBadge();
+      state.textContent = '已保存，正在测连接…';
+      api('/api/admin/ai/test', {}).then(function (t) {
+        state.textContent = t.ok
+          ? ('通了 · ' + (t.latency_ms || 0) + ' ms' + (t.models && t.models.length ? ' · ' + t.models.slice(0, 3).join('、') : ''))
+          : ('连不上：' + (t.error || '检查地址和 Key'));
+        if (cb) cb();
+      });
+    });
+  }
+
+  document.getElementById('btn-cloud-save').addEventListener('click', function () { save(); });
+
+  document.getElementById('btn-cloud-local').addEventListener('click', function () {
+    base.value = 'http://127.0.0.1:1234';
+    keyEl.value = '';
+    modelEl.value = '';
+    save();
+  });
+
+  [base, keyEl, modelEl].forEach(function (el) { el.addEventListener('input', refreshBadge); });
 })();

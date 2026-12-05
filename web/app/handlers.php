@@ -206,10 +206,33 @@ function api_lab_chat(array $args): void {
     $live    = $session && ($session['status'] ?? '') === 'live';
     $useClass = $student && $live;
 
-    $sys = ai_system_prompt($useClass ? $session : null, $student, experiment_get('lab'));
+    // 打招呼这种，别让 3B 模型去"编"实验进度
+    if (ai_is_greeting($msg)) {
+        $expName = (string)(experiment_get('lab')['title'] ?? '实验');
+        $reply = '在的。' . $expName . '先把器材按步骤摆好，动一动、看一眼，再把读数记到右边的表里；哪一步卡住了直接问我。';
+        if ($useClass) {
+            jsonl_append(chat_path($session['id'], (string)$student['no']), [
+                'role' => 'user', 'content' => $msg, 'at' => now_iso(), 'ip' => client_ip(),
+            ]);
+            jsonl_append(chat_path($session['id'], (string)$student['no']), [
+                'role' => 'assistant', 'content' => $reply, 'at' => now_iso(), 'model' => 'local',
+            ]);
+            session_touch_attendee($session['id'], (string)$student['no'], $student['name']);
+        }
+        json_out(['ok' => true, 'reply' => $reply, 'model' => 'local', 'mode' => $useClass ? 'class' : 'solo']);
+    }
+
+    $sys = ai_system_prompt($useClass ? $session : null, $student, null);
+    // 草纸实验室是个合集，把学生此刻具体在哪个实验告诉它，别让它自己挑
+    if (preg_match('/实验\s*[:：]\s*([^\n，,。；;]{2,20})/u', (string)($in['context'] ?? ''), $mm)) {
+        $sys .= "\n当前实验：" . trim($mm[1]) . "。只回答这个实验的问题。";
+    }
+    $sys .= "\n回答要求：只写你要说的话；不要写「学生：」「Student:」这类对白；不要自问自答；不要加 emoji；不要反问学生接下来做什么。";
     $ctx = trim((string)($in['context'] ?? ''));
-    if ($ctx !== '') {
-        $sys .= "\n\n【学生此刻的实验台状态（实验页面上报，请据此回答，不要编造读数）】\n" . mb_substr($ctx, 0, 600);
+    // 概念题（为什么/原理/区别）不需要实验台状态：小模型一看状态就开始"你已经把…放好了"地编
+    $stateWords = '/(读数|示数|多少|几|数据|记录|下一步|怎么办|怎么调|对吗|对不对|帮我|看看|为什么不变|没变化|不动|出错|失败)/u';
+    if ($ctx !== '' && preg_match($stateWords, $msg)) {
+        $sys .= "\n\n【学生此刻的实验台状态，仅供参考。不要复述这些状态，不要用\"你已经…\"开头描述学生做过什么】\n" . mb_substr($ctx, 0, 600);
     }
 
     $messages = [['role' => 'system', 'content' => $sys]];
@@ -427,10 +450,34 @@ function web_teacher_do_login(): void {
     render('teacher/login', ['error' => '密码不正确'], 'teacher/blank');
 }
 
+/**
+ * 报表 HTML：一个独立页面，讲课时直接投出来，或者存档发给教研组。
+ * 学生是图上的节点，点节点跳到本人记录；按组聚合。
+ */
+function web_report_html(array $args): void {
+    if (!is_host_machine() && empty($_SESSION['teacher'])) {
+        http_response_code(403);
+        render('teacher/not_host');
+        return;
+    }
+    $sid = (string)($args[0] ?? '');
+    $file = report_path($sid);
+    if (!is_file($file)) {
+        http_response_code(404);
+        header('Content-Type: text/html; charset=utf-8');
+        echo '<meta charset="utf-8"><p style="font:16px/1.8 -apple-system,\'Microsoft YaHei\';padding:40px">还没有这一节的报表。回讲台点「立即生成报表」，生成完再点开。</p>';
+        return;
+    }
+    $r = json_decode((string)file_get_contents($file), true) ?: [];
+    header('Content-Type: text/html; charset=utf-8');
+    echo report_html_render($r);
+}
+
 function web_logout(): void {
     $_SESSION = [];
     session_destroy();
-    redirect('/teacher');
+    // 退出就是回学生入口，绝不能把人送进讲台
+    redirect('/');
 }
 
 // ============================================================ 教师端页面

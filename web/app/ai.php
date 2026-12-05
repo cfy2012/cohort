@@ -53,6 +53,14 @@ function ai_models(bool $fresh = false): array {
     if ($cache !== null) return $cache;
     $r = http_json_request('GET', ai_base() . '/v1/models', null, 4);
     if (!$r['ok'] || !is_array($r['data']['data'] ?? null)) {
+        // 云端服务未必实现 /v1/models：只要填了 key 和模型名，就按"能聊"算，别误报离线
+        $cfg = config()['ai'] ?? [];
+        $model = trim((string)($cfg['model'] ?? ''));
+        if ($model !== '' && trim((string)($cfg['api_key'] ?? '')) !== '') {
+            $cache = ['ok' => true, 'models' => [$model], 'cloud' => true,
+                      'error' => $r['error'] ?? null, 'error_code' => $r['code'] ?? 0];
+            return $cache;
+        }
         $cache = ['ok' => false, 'models' => [], 'error' => $r['error'] ?? ('AI 服务未响应（' . ai_base() . '）')];
         return $cache;
     }
@@ -106,7 +114,7 @@ function ai_chat(array $messages, array $opts = []): array {
         if ($r['ok']) {
             $content = trim((string)($r['data']['choices'][0]['message']['content'] ?? ''));
             if ($content !== '') {
-                return ['ok' => true, 'content' => ai_strip_self_talk(ai_trim_repeats(ai_plain_text($content)), (string)($opts['student_name'] ?? '')), 'model' => $model, 'usage' => $r['data']['usage'] ?? null];
+                return ['ok' => true, 'content' => ai_strip_echoed_context(ai_strip_self_talk(ai_trim_repeats(ai_plain_text($content)), (string)($opts['student_name'] ?? ''))), 'model' => $model, 'usage' => $r['data']['usage'] ?? null];
             }
             // 推理型模型常把 token 花在思考过程上，正文为空 —— 换下一个模型再试
             $lastError = '模型返回了空内容（可能 token 预算被思考过程占满）';
@@ -195,7 +203,7 @@ function ai_trim_repeats(string $s): string {
  */
 function ai_strip_self_talk(string $s, string $name = ''): string {
     if ($s === '') return $s;
-    $labels = ['学生', '同学', '生', '我'];
+    $labels = ['学生', '同学', '生', '我', 'Student', 'student', 'User', 'user', 'Assistant', 'assistant', 'AI', 'Human'];
     if ($name !== '') $labels[] = $name;
     $alt = implode('|', array_map(fn($x) => preg_quote($x, '/'), $labels));
 
@@ -225,6 +233,39 @@ function ai_strip_self_talk(string $s, string $name = ''): string {
     return trim($s);
 }
 
+/** 只是打招呼：别让小模型硬编实验状态，直接给一句人话 */
+function ai_is_greeting(string $s): bool {
+    $t = trim(mb_strtolower($s));
+    $t = preg_replace('/[\s\p{P}]+/u', '', $t);
+    if ($t === '') return false;
+    return (bool)preg_match('/^(hi|hello|hey|hai|哈喽|哈啰|嗨|你好|您好|在吗|在不在|老师好|老师|有人吗|测试|test|111|1)$/u', $t);
+}
+
+/** 小模型爱把注入的上下文原样抄回来（"实验：物态变化"），这些行不是回答，删掉 */
+function ai_strip_echoed_context(string $s): string {
+    if ($s === '') return $s;
+    $s = preg_replace('/[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{FE0F}]/u', '', $s); // emoji
+    $lines = preg_split('/\r?\n/', $s);
+    $out = [];
+    foreach ($lines as $ln) {
+        $t = trim($ln);
+        if ($t === '') { $out[] = $ln; continue; }
+        if (preg_match('/^\s*(实验|课程|班级|学生|教师|器材|当前|状态|分组|本节\S{0,4}|实验台)\s*[:：]/u', $ln)
+            && mb_strlen($t) <= 30) continue;
+        $out[] = $ln;
+    }
+    $s = trim(implode("\n", $out));
+    // 结尾又自己接一句「现在是15度，下一步呢？」这种对白，整行掐掉
+    $lines = preg_split('/\r?\n/', $s);
+    while ($lines) {
+        $last = trim(end($lines));
+        if ($last === '') { array_pop($lines); continue; }
+        if (mb_strlen($last) <= 40 && preg_match('/(下一步|接下来).{0,10}(呢|吗)?[？?]?$|呢[？?]$/u', $last)) { array_pop($lines); continue; }
+        break;
+    }
+    return trim(implode("\n", $lines));
+}
+
 /** 组装学生对话的系统提示词：只注入本课/本实验的上下文，绝不串台 */
 function ai_system_prompt(?array $session, ?array $student, ?array $experiment): string {
     $cfg = config();
@@ -234,8 +275,12 @@ function ai_system_prompt(?array $session, ?array $student, ?array $experiment):
         '优先给出可操作的做法、关键步骤和判断依据；涉及计算时把过程写清楚。',
         '如果学生问的内容与本节实验无关，先用一句话把话题拉回实验，再简单回答。',
         '禁止编造实验现象和数据；不确定时直接说"这点需要你亲手测一下"。',
+        '学生只说"hi""你好"这类招呼时，用一句话回应，再给本实验第一步该干什么；不要描述他没做过的操作，不要说"你已经…"。',
         '输出用纯文本：不要用 Markdown 标记（#、**、反引号），更不要写 LaTeX（\frac、\[ \]、\rho 这类）。',
         '公式和代数式直接写成一行普通文字，例如 I = U/R、F浮 = ρgV排、1/f = 1/u + 1/v。',
+        '物理事实必须准确：0℃（以及 0℃ 以下）空气中依然存在水蒸气，冰面饱和水汽压约 6.11 hPa，只是含量低。'
+        . '不要说"0℃没有水蒸气""不可能有水蒸气"这类错话；涉及三相变化只讲蒸发/沸腾/液化/凝固/熔化/升华/凝华的区别。',
+        '回答只针对学生这最后一句话，不要复述他前面说过的话，不要替他发表感叹。',
     ];
     if ($session) {
         $lines[] = '本节课程：' . $session['title'] . '（班级：' . $session['class'] . '）';

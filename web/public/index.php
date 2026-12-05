@@ -10,6 +10,7 @@ require __DIR__ . '/../app/ai.php';
 require __DIR__ . '/../app/lms.php';
 require __DIR__ . '/../app/memory.php';
 require __DIR__ . '/../app/report.php';
+require __DIR__ . '/../app/report_html.php';
 require __DIR__ . '/../app/live.php';
 require __DIR__ . '/../app/handlers.php';
 
@@ -66,6 +67,7 @@ $routes = [
     ['GET',  '#^/admin(/.*)?$#',           'web_console_redirect'],
     ['GET',  '#^/api/admin/console$#',     'api_admin_console'],
     ['GET',  '#^/api/admin/report/([a-z0-9\-]+)$#', 'api_admin_report_json'],
+    ['GET',  '#^/report/([a-z0-9\-]+)\.html$#', 'web_report_html'],
     ['POST', '#^/api/admin/course/save$#', 'api_admin_course_save'],
     ['POST', '#^/api/admin/course/delete$#','api_admin_course_delete'],
     ['GET',  '#^/api/admin/network/scan$#','api_admin_network_scan'],

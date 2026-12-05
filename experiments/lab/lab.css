@@ -447,3 +447,55 @@ body.lab-body {
 html, body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
 body { -webkit-user-select: none; user-select: none; }
 #stage-wrap, #pad { touch-action: none; }
+/* ---------------- 平板 / 手机：右侧面板改成抽屉，画布占满 ---------------- */
+.side-toggle, .side-mask { display: none; }
+
+@media (max-width: 1100px) {
+  .lab-shell {
+    grid-template-columns: 176px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "shelf bench";
+    height: 100vh;
+    height: 100dvh;
+  }
+  .side {
+    position: fixed;
+    top: 0; right: 0; bottom: 0;
+    width: min(380px, 88vw);
+    z-index: 40;
+    transform: translateX(101%);
+    transition: transform .22s ease;
+    box-shadow: -10px 0 30px rgba(0,0,0,.14);
+    border-radius: 0;
+  }
+  body.side-open .side { transform: none; }
+  body.side-open .side-mask {
+    display: block; position: fixed; inset: 0; z-index: 39;
+    background: rgba(20,18,14,.28);
+  }
+  .side-toggle {
+    display: block;
+    position: fixed;
+    right: 14px; bottom: 14px; z-index: 41;
+    padding: 12px 18px;
+    border: 1px solid #2c2a24; border-radius: 999px;
+    background: #201f19; color: #fff;
+    font-size: 14px; font-weight: 600;
+    box-shadow: 0 6px 18px rgba(0,0,0,.22);
+  }
+}
+
+@media (max-width: 720px) {
+  .lab-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "shelf" "bench";
+    height: 100vh;
+    height: 100dvh;
+    padding: 8px;
+  }
+  .shelf { max-height: 110px; }
+  .shelf-item { width: auto; flex: 0 0 auto; }
+  .shelf-list { flex-wrap: nowrap; overflow-x: auto; }
+  .bench { min-height: 0; }
+}
