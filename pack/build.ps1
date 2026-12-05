@@ -35,12 +35,12 @@ if (Test-Path $payload) { Remove-Item $payload -Force }
 Compress-Archive -Path "$stage\*" -DestinationPath $payload -CompressionLevel Optimal
 
 Write-Host '编译安装器…'
-$out = 'dist\Cohort-Setup-1.1.5.exe'
+$out = 'dist\Cohort-Setup-1.1.6.exe'
 & $csc /nologo /target:winexe /out:$out /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/resource:$payload,payload" pack\Setup.cs
 if ($LASTEXITCODE -ne 0) { throw 'csc 编译安装器失败' }
 
 Write-Host '编译学生端…'
-$stu = 'dist\CohortStudent-1.1.5.exe'
+$stu = 'dist\CohortStudent-1.1.6.exe'
 & $csc /nologo /target:winexe /out:$stu /r:System.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /optimize student\StudentClient.cs
 if ($LASTEXITCODE -ne 0) { throw 'csc 编译学生端失败' }
 
@@ -48,6 +48,6 @@ Write-Host ('完成：' + (Resolve-Path $out).Path)
 Write-Host ('完成：' + (Resolve-Path $stu).Path)
 Write-Host ''
 Write-Host '发版这一步四个产物一起传（少一个都别发）：'
-Write-Host '  python tools\release.py --tag v1.1.5 --name "Cohort 1.1.5" --notes pack\notes-1.1.5.md `'
-Write-Host '    --asset dist\Cohort-Setup-1.1.5.exe --asset dist\CohortStudent-1.1.5.exe `'
+Write-Host '  python tools\release.py --tag v1.1.6 --name "Cohort 1.1.6" --notes pack\notes-1.1.6.md `'
+Write-Host '    --asset dist\Cohort-Setup-1.1.6.exe --asset dist\CohortStudent-1.1.6.exe `'
 Write-Host '    --asset dist\apk\Cohort-teacher-1.1.4.apk --asset dist\apk\Cohort-student-1.1.4.apk'

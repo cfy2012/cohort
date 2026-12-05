@@ -175,6 +175,21 @@ function is_host_machine(): bool {
 
     $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
     $local = ($ip === '127.0.0.1' || $ip === '::1' || $ip === '' || $ip === 'localhost');
+    // 同一台机器用局域网 IP 打开（投影机/二维码里的地址就是它），也算教师机
+    if (!$local && $ip !== '') {
+        static $ownIps = null;
+        if ($ownIps === null) {
+            $ownIps = [];
+            $exe = is_file('C:\\Windows\\System32\\ipconfig.exe') ? 'C:\\Windows\\System32\\ipconfig.exe' : 'ipconfig';
+            $out = @shell_exec($exe);
+            if (is_string($out) && $out !== '') {
+                if (preg_match_all('/\b\d{1,3}(?:\.\d{1,3}){3}\b/', $out, $mm)) {
+                    foreach ($mm[0] as $x) $ownIps[$x] = true;
+                }
+            }
+        }
+        if (isset($ownIps[$ip])) $local = true;
+    }
     if ($local) {
         // 本机第一次打开讲台：发一张长期凭证，之后用局域网 IP 打开也算教师机
         if (empty($_COOKIE['cohort_host'])) {
