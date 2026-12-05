@@ -451,9 +451,59 @@
     return s ? s.name : '';
   }
 
+  // ---------------- 班级批量操作 ----------------
+  var clSel = {};
+  function clBulkInit(box) {
+    if (!box || !box.parentNode || document.getElementById('cl-bulk')) return;
+    var bar = document.createElement('div');
+    bar.id = 'cl-bulk';
+    bar.className = 'flex';
+    bar.style.cssText = 'gap:8px;align-items:center;margin:0 0 10px;flex-wrap:wrap';
+    bar.innerHTML = '<span class="small dim" id="cl-bulk-n">没选班</span>'
+      + '<button class="btn btn-sm btn-ghost" id="cl-bulk-all">全选</button>'
+      + '<button class="btn btn-sm btn-ghost" id="cl-bulk-clr">清空</button>'
+      + '<button class="btn btn-sm" id="cl-bulk-del" style="color:#ad1f26;border-color:#ad1f26">删除选中的班</button>';
+    box.parentNode.insertBefore(bar, box);
+    bar.querySelector('#cl-bulk-all').addEventListener('click', function () {
+      var all = [].slice.call(box.querySelectorAll('[data-cl-pick]'));
+      var every = all.length > 0 && all.every(function (c) { return c.checked; });
+      all.forEach(function (c) { c.checked = !every; clSel[c.getAttribute('data-cl-pick')] = c.checked; });
+      clBulkSync();
+    });
+    bar.querySelector('#cl-bulk-clr').addEventListener('click', function () {
+      clSel = {};
+      [].slice.call(box.querySelectorAll('[data-cl-pick]')).forEach(function (c) { c.checked = false; });
+      clBulkSync();
+    });
+    bar.querySelector('#cl-bulk-del').addEventListener('click', function () {
+      var ids = Object.keys(clSel).filter(function (k) { return clSel[k]; });
+      if (!ids.length) { toast('先勾班', 'bad'); return; }
+      var names = ids.slice(0, 6).map(function (id) {
+        var c = clData.classes.filter(function (x) { return x.id === id; })[0];
+        return c ? c.name : id;
+      }).join('、');
+      if (!confirm('删除 ' + ids.length + ' 个班？\n' + names + (ids.length > 6 ? ' 等' : '') + '\n\n班里的学生不会从名单里删掉，只是这个班没了。')) return;
+      api('/api/admin/classes/bulk-delete', { ids: ids }).then(function (r) {
+        if (!r.ok) return toast(r.error || '删除失败', 'bad');
+        toast('删了 ' + ids.length + ' 个班', 'ok');
+        clSel = {};
+        clData.classes = r.classes || [];
+        if (r.default !== undefined) clData.default = r.default || '';
+        renderClasses();
+        renderStudents();
+      });
+    });
+  }
+  function clBulkSync() {
+    var n = Object.keys(clSel).filter(function (k) { return clSel[k]; }).length;
+    var el = document.getElementById('cl-bulk-n');
+    if (el) el.textContent = n ? ('已选 ' + n + ' 个班') : '没选班';
+  }
+
   function renderClasses() {
     var box = document.getElementById('class-list');
     if (!box) return;
+    clBulkInit(box);
     var cnt = document.getElementById('class-count');
     if (cnt) cnt.textContent = clData.classes.length + ' 个班 · ' + clData.students.length + ' 人';
     if (!clData.classes.length) { box.innerHTML = '<div class="empty">还没班级，点右上角新建一个</div>'; return; }
@@ -469,7 +519,8 @@
         + '<div class="flex" style="justify-content:space-between;align-items:flex-start">'
         + '<div><div class="ttl">' + esc(c.name) + (isDef ? ' <span class="badge">默认</span>' : '') + '</div>'
         + '<div class="sub">' + mem.length + ' 人' + (made ? ' · 建于 ' + esc(made) : '') + '</div></div>'
-        + '<div class="flex" style="gap:6px">'
+        + '<div class="flex" style="gap:6px;align-items:center">'
+        + '<input type="checkbox" data-cl-pick="' + esc(c.id) + '"' + (clSel[c.id] ? ' checked' : '') + ' title="选中这个班">'
         + (isDef ? '' : '<button class="btn btn-sm btn-ghost" data-cl-def="' + esc(c.id) + '">设为默认</button>')
         + '<button class="btn btn-sm btn-ghost" data-cl-edit="' + esc(c.id) + '">编辑</button>'
         + '<button class="btn btn-sm btn-ghost" data-cl-del="' + esc(c.id) + '">删除</button>'
@@ -477,6 +528,13 @@
         + '<div class="small" style="line-height:2">' + who + '</div>'
         + '</div>';
     }).join('');
+    clBulkSync();
+    box.querySelectorAll('[data-cl-pick]').forEach(function (c) {
+      c.addEventListener('change', function () {
+        clSel[c.getAttribute('data-cl-pick')] = c.checked;
+        clBulkSync();
+      });
+    });
     box.querySelectorAll('[data-cl-def]').forEach(function (b) {
       b.addEventListener('click', function () {
         api('/api/admin/class/default', { id: b.getAttribute('data-cl-def') }).then(function (r) {
@@ -519,9 +577,60 @@
     });
   }
 
+  // ---------------- 学生批量操作 ----------------
+  var stSel = {};
+  function stuBulkInit() {
+    var list = document.getElementById('stu-list');
+    if (!list || !list.parentNode) return;
+    var bar = document.getElementById('stu-bulk');
+    if (bar) return;
+    bar = document.createElement('div');
+    bar.id = 'stu-bulk';
+    bar.className = 'flex';
+    bar.style.cssText = 'gap:8px;align-items:center;margin:10px 0;flex-wrap:wrap';
+    bar.innerHTML = '<span class="small dim" id="stu-bulk-n">没选人</span>'
+      + '<button class="btn btn-sm btn-ghost" id="stu-bulk-all">全选本页</button>'
+      + '<button class="btn btn-sm btn-ghost" id="stu-bulk-clr">清空</button>'
+      + '<button class="btn btn-sm" id="stu-bulk-del" style="color:#ad1f26;border-color:#ad1f26">删除选中</button>';
+    list.parentNode.insertBefore(bar, list);
+
+    bar.querySelector('#stu-bulk-all').addEventListener('click', function () {
+      var all = [].slice.call(document.querySelectorAll('#stu-list [data-st-pick]'));
+      var every = all.length > 0 && all.every(function (c) { return c.checked; });
+      all.forEach(function (c) { c.checked = !every; stSel[c.getAttribute('data-st-pick')] = c.checked; });
+      stuBulkSync();
+    });
+    bar.querySelector('#stu-bulk-clr').addEventListener('click', function () {
+      stSel = {};
+      [].slice.call(document.querySelectorAll('#stu-list [data-st-pick]')).forEach(function (c) { c.checked = false; });
+      stuBulkSync();
+    });
+    bar.querySelector('#stu-bulk-del').addEventListener('click', function () {
+      var nos = Object.keys(stSel).filter(function (k) { return stSel[k]; });
+      if (!nos.length) { toast('先勾人', 'bad'); return; }
+      var names = nos.slice(0, 6).map(function (no) { return stuName(no) || no; }).join('、');
+      if (!confirm('删除 ' + nos.length + ' 个学生？\n' + names + (nos.length > 6 ? ' 等' : '') + '\n\n这会从名单里移除，也会从所有班级里移出，不可撤销。')) return;
+      api('/api/admin/students/bulk-delete', { nos: nos }).then(function (r) {
+        if (!r.ok) return toast(r.error || '删除失败', 'bad');
+        toast('删了 ' + (r.removed || nos.length) + ' 个学生', 'ok');
+        stSel = {};
+        clData.students = r.students || [];
+        if (r.classes) clData.classes = r.classes;
+        renderStudents();
+        renderClasses();
+      });
+    });
+  }
+  function stuBulkSync() {
+    var n = Object.keys(stSel).filter(function (k) { return stSel[k]; }).length;
+    var el = document.getElementById('stu-bulk-n');
+    if (el) el.textContent = n ? ('已选 ' + n + ' 人') : '没选人';
+  }
+
   function renderStudents() {
     var box = document.getElementById('stu-list');
     if (!box) return;
+    stuBulkInit();
     var f = (document.getElementById('stu-filter') || {}).value || '';
     var q = ((document.getElementById('stu-search') || {}).value || '').trim().toLowerCase();
     var rows = clData.students.filter(function (s) {
@@ -529,11 +638,12 @@
       if (q && (String(s.no) + s.name).toLowerCase().indexOf(q) < 0) return false;
       return true;
     });
-    if (!rows.length) { box.innerHTML = '<div class="empty">没有符合条件的学生</div>'; return; }
-    box.innerHTML = '<table><thead><tr><th style="width:96px">学号</th><th>姓名</th><th>班级</th><th style="width:56px"></th></tr></thead><tbody>'
+    if (!rows.length) { box.innerHTML = '<div class="empty">没有符合条件的学生</div>'; stuBulkSync(); return; }
+    box.innerHTML = '<table><thead><tr><th style="width:34px"></th><th style="width:96px">学号</th><th>姓名</th><th>班级</th><th style="width:56px"></th></tr></thead><tbody>'
       + rows.map(function (s) {
         var cs = classesOf(s.no);
-        return '<tr><td class="mono small">' + esc(s.no) + '</td>'
+        return '<tr><td><input type="checkbox" data-st-pick="' + esc(s.no) + '"' + (stSel[s.no] ? ' checked' : '') + '></td>'
+          + '<td class="mono small">' + esc(s.no) + '</td>'
           + '<td style="font-weight:600">' + esc(s.name) + '</td>'
           + '<td class="small">' + (cs.length ? cs.map(function (c) { return esc(c.name); }).join('、') : '<span class="dim">未分班</span>') + '</td>'
           + '<td style="text-align:right"><button class="btn btn-sm btn-ghost" data-st-edit="' + esc(s.no) + '">改</button></td></tr>';
@@ -541,8 +651,14 @@
     box.querySelectorAll('[data-st-edit]').forEach(function (b) {
       b.addEventListener('click', function () { openStudent(b.getAttribute('data-st-edit')); });
     });
+    box.querySelectorAll('[data-st-pick]').forEach(function (c) {
+      c.addEventListener('change', function () {
+        stSel[c.getAttribute('data-st-pick')] = c.checked;
+        stuBulkSync();
+      });
+    });
+    stuBulkSync();
   }
-
   var classLoaded = false;
   function openClass(id) {
     if (!clModal) return;

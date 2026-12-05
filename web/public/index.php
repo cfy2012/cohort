@@ -99,6 +99,8 @@ $routes = [
     ['POST', '#^/api/admin/class/delete$#','api_admin_class_delete'],
     ['POST', '#^/api/admin/student/save$#','api_admin_student_save'],
     ['POST', '#^/api/admin/student/delete$#','api_admin_student_delete'],
+    ['POST', '#^/api/admin/students/bulk-delete$#','api_admin_students_bulk_delete'],
+    ['POST', '#^/api/admin/classes/bulk-delete$#','api_admin_classes_bulk_delete'],
     ['GET',  '#^/api/lab/config$#',        'api_lab_config'],
     ['GET',  '#^/api/lab/labs$#',          'api_lab_labs'],
     ['GET',  '#^/api/admin/lab/config$#',  'api_admin_lab_config'],

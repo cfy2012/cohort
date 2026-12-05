@@ -1259,6 +1259,43 @@ function api_admin_student_delete(array $args): void {
     json_out(['ok' => true, 'students' => $list, 'classes' => classes_all()]);
 }
 
+/** 批量删学生：名单 + 所有班级成员一起清 */
+function api_admin_students_bulk_delete(array $args): void {
+    require_teacher();
+    $in = body_json();
+    $nos = array_values(array_unique(array_filter(array_map('strval', (array)($in['nos'] ?? [])), fn($x) => trim($x) !== '')));
+    if (!$nos) json_out(['ok' => false, 'error' => '没选学生'], 400);
+    $drop = array_fill_keys($nos, true);
+    $before = count(students_all());
+    $list = array_values(array_filter(students_all(), fn($s) => !isset($drop[(string)($s['no'] ?? '')])));
+    students_save($list);
+    $classes = classes_all();
+    foreach ($classes as &$c) {
+        $c['members'] = array_values(array_filter(array_map('strval', (array)($c['members'] ?? [])), fn($m) => !isset($drop[$m])));
+    }
+    unset($c);
+    classes_save($classes);
+    json_out(['ok' => true, 'removed' => $before - count($list), 'students' => $list, 'classes' => classes_all()]);
+}
+
+/** 批量删班级：只删班，学生留在名单里 */
+function api_admin_classes_bulk_delete(array $args): void {
+    require_teacher();
+    $in = body_json();
+    $ids = array_values(array_unique(array_filter(array_map('strval', (array)($in['ids'] ?? [])), fn($x) => trim($x) !== '')));
+    if (!$ids) json_out(['ok' => false, 'error' => '没选班级'], 400);
+    $drop = array_fill_keys($ids, true);
+    $classes = array_values(array_filter(classes_all(), fn($c) => !isset($drop[(string)($c['id'] ?? '')])));
+    classes_save($classes);
+    $cfg = config();
+    $names = array_map(fn($c) => (string)($c['name'] ?? ''), $classes);
+    if (($cfg['class_name'] ?? '') !== '' && !in_array((string)$cfg['class_name'], $names, true)) {
+        $cfg['class_name'] = $names ? $names[0] : '';
+        config_save($cfg);
+    }
+    json_out(['ok' => true, 'classes' => $classes, 'default' => $cfg['class_name'] ?? '']);
+}
+
 /** 读 xlsx：PHP 没编 zip 扩展，这里自己走 zip 中央目录 + gzinflate，纯 PHP 不依赖外部工具 */
 function xlsx_rows(string $path): array {
     $data = file_get_contents($path);
