@@ -1005,27 +1005,59 @@
   function bindCanvas() {
     var cv = App.canvas;
     var dragging = false;
+    var activeId = null;          // 只认第一根手指：第二根按下去不打断正在拖的东西
+
     cv.addEventListener('pointerdown', function (e) {
       if (!App.inst || !App.inst.down) return;
+      if (activeId !== null) return;              // 已经有手指在拖了，忽略新的触点
+      activeId = e.pointerId;
       var p = toDesign(e);
-      cv.setPointerCapture(e.pointerId);
-      if (App.inst.down(p, e) !== false) { dragging = true; e.preventDefault(); }
-    });
+      try { cv.setPointerCapture(e.pointerId); } catch (err) { }
+      // 触摸时手指比鼠标粗，把命中范围放大
+      e.touch = (e.pointerType === 'touch' || e.pointerType === 'pen');
+      var taken = App.inst.down(p, e);
+      if (taken === false && e.touch) {
+        // 手指没点准：在附近 14px 内再试几处，省得学生觉得"点不动"
+        var offs = [[0, 14], [0, -14], [-14, 0], [14, 0], [12, 12], [-12, -12], [12, -12], [-12, 12]];
+        for (var oi = 0; oi < offs.length && taken === false; oi++) {
+          taken = App.inst.down({ x: p.x + offs[oi][0], y: p.y + offs[oi][1] }, e);
+        }
+      }
+      if (taken !== false) { dragging = true; e.preventDefault(); }
+      else { activeId = null; }
+    }, { passive: false });
+
     cv.addEventListener('pointermove', function (e) {
       var p = toDesign(e);
-      if (dragging && App.inst && App.inst.move) App.inst.move(p, e);
+      if (activeId !== null && e.pointerId !== activeId) return;
+      if (dragging && App.inst && App.inst.move) { App.inst.move(p, e); e.preventDefault(); }
       else if (App.inst && App.inst.hover) App.inst.hover(p, e);
-      if (App.inst && App.inst.cursor) {
+      if (App.inst && App.inst.cursor && e.pointerType !== 'touch') {
         var cur = App.inst.cursor(p);
         cv.style.cursor = cur || 'default';
       }
-    });
+    }, { passive: false });
+
     cv.addEventListener('pointerup', function (e) {
-      if (dragging && App.inst && App.inst.up) App.inst.up(toDesign(e), e);
+      if (activeId !== null && e.pointerId !== activeId) return;
+      var p = toDesign(e);
+      if (dragging && App.inst && App.inst.up) App.inst.up(p, e);
       dragging = false;
-      if (cv.releasePointerCapture) try { cv.releasePointerCapture(e.pointerId); } catch (err) { }
+      activeId = null;
+      try { cv.releasePointerCapture(e.pointerId); } catch (err) { }
     });
-    cv.addEventListener('pointercancel', function () { dragging = false; });
+
+    // 手指被系统手势/来电打断：当作松手，别让元件卡在拖拽状态
+    cv.addEventListener('pointercancel', function (e) {
+      if (activeId !== null && e.pointerId !== activeId) return;
+      if (dragging && App.inst && App.inst.up) { try { App.inst.up(toDesign(e), e); } catch (err) { } }
+      dragging = false;
+      activeId = null;
+    });
+
+    // 长按不要弹右键菜单、不要选中文字
+    cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    cv.style.touchAction = 'none';
 
     var stage = $('stage-wrap');
     stage.addEventListener('dragover', function (e) { e.preventDefault(); stage.classList.add('drop-over'); });
