@@ -499,3 +499,22 @@ body { -webkit-user-select: none; user-select: none; }
   .shelf-list { flex-wrap: nowrap; overflow-x: auto; }
   .bench { min-height: 0; }
 }
+
+/* ---------------- 触屏可点性：所有能点的东西都不小于手指 ---------------- */
+@media (pointer: coarse) {
+  .shelf-item { min-height: 56px; }
+  .exp-tab, .side-tabs button, .note-head-btns .link, .btn.sm { min-height: 40px; }
+  input[type=range] { height: 34px; }
+  input[type=range]::-webkit-slider-thumb { width: 26px; height: 26px; }
+  .note-edit, #chat-text, .data-wrap input { font-size: 16px; }  /* 小于 16px 时 iOS/WebView 会自动放大页面 */
+  .chat-chips button { min-height: 36px; }
+}
+/* 滑块在所有设备上都给个能捏住的拇指 */
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 20px; height: 20px; border-radius: 50%;
+  background: #201f19; border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0,0,0,.28);
+}
+input[type=range] { -webkit-appearance: none; appearance: none; background: transparent; }
+input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 99px; background: #ded8ca; }
