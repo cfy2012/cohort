@@ -229,10 +229,14 @@ function api_lab_chat(array $args): void {
     }
     $sys .= "\n回答要求：只写你要说的话；不要写「学生：」「Student:」这类对白；不要自问自答；不要加 emoji；不要反问学生接下来做什么。";
     $ctx = trim((string)($in['context'] ?? ''));
-    // 概念题（为什么/原理/区别）不需要实验台状态：小模型一看状态就开始"你已经把…放好了"地编
-    $stateWords = '/(读数|示数|多少|几|数据|记录|下一步|怎么办|怎么调|对吗|对不对|帮我|看看|为什么不变|没变化|不动|出错|失败)/u';
-    if ($ctx !== '' && preg_match($stateWords, $msg)) {
-        $sys .= "\n\n【学生此刻的实验台状态，仅供参考。不要复述这些状态，不要用\"你已经…\"开头描述学生做过什么】\n" . mb_substr($ctx, 0, 600);
+    // AI 一直能看到实验台：不再要求学生先点"让 AI 看数据"，状态直接放进系统提示里。
+    // 概念题只给一行摘要，操作/数据类问题给完整状态，免得小模型被一堆读数带跑。
+    if ($ctx !== '') {
+        $stateWords = '/(读数|示数|多少|几|数据|记录|下一步|怎么办|怎么调|对吗|对不对|帮我|看看|为什么不变|没变化|不动|出错|失败|接|线|连接)/u';
+        $full = (bool)preg_match($stateWords, $msg);
+        $body = $full ? mb_substr($ctx, 0, 600) : mb_substr($ctx, 0, 200);
+        $sys .= "\n\n【实验台实时状态（系统自动同步，学生不用报给你）】\n" . $body
+              . "\n你要像站在他旁边一样用这些状态，但不要逐条复述，也不要用\"你已经…\"开头描述他做过什么。";
     }
 
     $messages = [['role' => 'system', 'content' => $sys]];
@@ -451,26 +455,57 @@ function web_teacher_do_login(): void {
 }
 
 /**
- * 报表 HTML：一个独立页面，讲课时直接投出来，或者存档发给教研组。
- * 学生是图上的节点，点节点跳到本人记录；按组聚合。
+ * 课堂报表（多页）：班级页 / 组页 / 学生页，互相跳转。
+ * 讲课时直接投出来，或者存档发给教研组；学生页里有原始对话。
  */
-function web_report_html(array $args): void {
-    if (!is_host_machine() && empty($_SESSION['teacher'])) {
-        http_response_code(403);
-        render('teacher/not_host');
-        return;
-    }
-    $sid = (string)($args[0] ?? '');
+function report_load_or_404(string $sid): array {
     $file = report_path($sid);
     if (!is_file($file)) {
         http_response_code(404);
         header('Content-Type: text/html; charset=utf-8');
-        echo '<meta charset="utf-8"><p style="font:16px/1.8 -apple-system,\'Microsoft YaHei\';padding:40px">还没有这一节的报表。回讲台点「立即生成报表」，生成完再点开。</p>';
-        return;
+        echo '<meta charset="utf-8"><p style="font:16px/1.8 -apple-system,\'Microsoft YaHei\';padding:40px">'
+           . '还没有这一节的报表。回讲台点「生成报表」，生成完再点开。</p>';
+        exit;
     }
-    $r = json_decode((string)file_get_contents($file), true) ?: [];
+    return json_decode((string)file_get_contents($file), true) ?: [];
+}
+
+function web_report_class(array $args): void {
+    if (!is_host_machine() && empty($_SESSION['teacher'])) { http_response_code(403); render('teacher/not_host'); return; }
+    $sid = (string)($args[0] ?? '');
+    $r = report_load_or_404($sid);
     header('Content-Type: text/html; charset=utf-8');
-    echo report_html_render($r);
+    echo report_class_page($r, $sid);
+}
+
+function web_report_group(array $args): void {
+    if (!is_host_machine() && empty($_SESSION['teacher'])) { http_response_code(403); render('teacher/not_host'); return; }
+    $sid = (string)($args[0] ?? '');
+    $file = (string)($args[1] ?? '');
+    $r = report_load_or_404($sid);
+    $g = report_group_name_by_key(report_groups($r), $file);
+    if ($g === null) { http_response_code(404); echo '没有这个组'; return; }
+    header('Content-Type: text/html; charset=utf-8');
+    echo report_group_page($r, $g, $sid);
+}
+
+function web_report_student(array $args): void {
+    if (!is_host_machine() && empty($_SESSION['teacher'])) { http_response_code(403); render('teacher/not_host'); return; }
+    $sid = (string)($args[0] ?? '');
+    $file = (string)($args[1] ?? '');
+    $no = preg_replace('/^student-|\.html$/', '', $file);
+    $r = report_load_or_404($sid);
+    $hit = null;
+    foreach (($r['students'] ?? []) as $s) if ((string)$s['no'] === (string)$no) { $hit = $s; break; }
+    if (!$hit) { http_response_code(404); echo '没有这名学生'; return; }
+    header('Content-Type: text/html; charset=utf-8');
+    echo report_student_page($r, $hit, $sid);
+}
+
+/** 老链接 /report/<节次>.html 跳到新的班级页 */
+function web_report_html(array $args): void {
+    $sid = (string)($args[0] ?? '');
+    header('Location: /report/' . $sid . '/', true, 302);
 }
 
 function web_logout(): void {
@@ -1824,12 +1859,15 @@ function api_asr(array $args): void {
         $cmd = escapeshellarg($bin)
              . ' -m ' . escapeshellarg($model)
              . ' -f ' . escapeshellarg($wav)
-             . ' -l zh -t 4 -nt -otxt -of ' . escapeshellarg($base)
+             . ' -l zh -otxt -of ' . escapeshellarg($base)
              . ' 2>&1';
         run_cmd($cmd, 120);
         $txtFile = $base . '.txt';
         if (is_file($txtFile)) $text = (string)file_get_contents($txtFile);
         @unlink($txtFile);
+        // whisper 的 txt 有时带 [00:00:00.000 --> 00:00:02.000] 这类时间轴，去掉
+        $text = preg_replace('/\[[\d:.\s>\-]+\]/u', '', (string)$text);
+        $text = preg_replace('/^\s*[（(][^）)]*[）)]\s*$/mu', '', (string)$text);
     }
 
     if (trim($text) === '' && is_file(COHORT_ROOT . '/runtime/asr/CohortAsr.exe')) {

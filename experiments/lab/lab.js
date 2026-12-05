@@ -690,25 +690,42 @@
   async function loadChatHistory() {
     if (chatLoaded) return;
     chatLoaded = true;
-    if (App.mode !== 'class') {
-      chatAppend('sys', '实验室可以单独用。AI 需要先登录一次（老师用 /teacher，学生从课堂页进），不登录也能做实验、记笔记。');
-      return;
-    }
+    if (App.mode !== 'class') return;
     try {
       var res = await fetch('/api/chat/history');
       if (!res.ok) throw new Error('HTTP ' + res.status);
       var data = await res.json();
       var msgs = data.messages || [];
-      if (!msgs.length) {
-        chatAppend('sys', '这是课堂里同一个 AI 助教。它能看到你实验台的读数，问它“为什么”比问它“答案”更有用。');
-      }
       msgs.forEach(function (m) {
         if (m.role === 'user') chatAppend('user', m.content, '我');
-        else if (m.role === 'assistant') chatAppend('ai', m.content, 'AI 助教');
+        else if (m.role === 'assistant') chatAppend('ai', m.content, '小柯');
       });
     } catch (e) {
-      chatAppend('sys', '没连上课堂历史，可以直接问；AI 会读你实验台的当前读数。');
+      chatAppend('sys', '没连上课堂历史，可以直接问：我能看到你实验台的读数。');
     }
+  }
+
+  // 等回答的时候别干瞪三个点：说清楚它在干什么，还报秒数
+  function pendingBubble() {
+    var el = chatAppend('ai', '', '小柯');
+    el.classList.add('thinking');
+    var line = document.createElement('span');
+    el.appendChild(line);
+    var phrases = ['正在看你的实验台', '正在读这一刻的示数', '正在核对你接的线', '正在想怎么讲你才听得懂'];
+    var t0 = Date.now(), i = 0;
+    function paint() {
+      var s = Math.floor((Date.now() - t0) / 1000);
+      line.textContent = phrases[i % phrases.length] + '…' + (s >= 2 ? ' ' + s + ' 秒' : '');
+    }
+    paint();
+    var timer = setInterval(function () {
+      i++;
+      paint();
+    }, 1400);
+    return {
+      el: el,
+      stop: function () { clearInterval(timer); }
+    };
   }
 
   async function ask(text) {
@@ -718,8 +735,7 @@
     if (!msg) return;
     if (input) { input.value = ''; input.style.height = 'auto'; }
     chatAppend('user', msg, '我');
-    var pending = chatAppend('ai', '正在思考…', 'AI 助教');
-    pending.style.opacity = '.55';
+    var pend = pendingBubble();
     var sendBtn = document.querySelector('#chat-form button');
     if (sendBtn) sendBtn.disabled = true;
     try {
@@ -732,21 +748,21 @@
         })
       });
       var data = await res.json().catch(function () { return {}; });
-      pending.remove();
+      pend.stop(); pend.el.remove();
       if (!res.ok || !data.ok) {
         if (res.status === 401) {
-          chatAppend('sys', 'AI 要先登录才能用：老师打开 /teacher 输一次口令，学生从课堂页进来。实验和笔记不登录也能用。');
+          chatAppend('sys', '小柯要登录才能用：学生从课堂页进来，老师用讲台打开。实验和笔记不登录也能用。');
         } else if (data.code === 'NO_SESSION') {
           chatAppend('sys', '教师还没有开启本节课程。');
         } else {
-          chatAppend('sys', data.error || 'AI 暂时不可用');
+          chatAppend('sys', data.error || '小柯暂时联系不上');
         }
       } else {
-        chatAppend('ai', data.reply, 'AI 助教');
+        chatAppend('ai', data.reply, '小柯');
         $('ai-dot').className = 'dot ok';
       }
     } catch (e) {
-      pending.remove();
+      pend.stop(); pend.el.remove();
       chatAppend('sys', '网络断了：' + e.message);
     } finally {
       if (sendBtn) sendBtn.disabled = false;
@@ -1241,7 +1257,8 @@
     $('chat-chips').addEventListener('click', function (e) {
       if (e.target.tagName === 'BUTTON') ask(e.target.textContent);
     });
-    $('btn-ask-data').addEventListener('click', function () {
+    var askDataBtn = $('btn-ask-data');
+    if (askDataBtn) askDataBtn.addEventListener('click', function () {
       switchTab('ai');
       var rows = App.tables[App.active.id] || [];
       var text = rows.length

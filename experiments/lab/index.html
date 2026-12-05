@@ -102,14 +102,14 @@
   <aside class="side">
     <div class="side-tabs">
       <button type="button" class="active" data-tab="note">记录表</button>
-      <button type="button" data-tab="ai">AI 助教</button>
+      <button type="button" data-tab="ai">小柯</button>
     </div>
 
     <div class="pane pane-note" id="pane-note">
       <div class="note-head">
         <span class="hand dim" id="note-count">0 条</span>
         <div class="note-head-btns">
-          <button class="link" type="button" id="btn-ask-data">让 AI 看数据</button>
+          
           <button class="link" type="button" id="btn-clear">清空</button>
         </div>
       </div>
@@ -129,16 +129,16 @@
       <div class="chat-log" id="chat-log"></div>
       <div class="chips" id="chat-chips"></div>
       <form class="chat-form" id="chat-form">
-        <textarea id="chat-text" data-voice rows="1" placeholder="问实验里的问题……"></textarea>
+        <textarea id="chat-text" data-voice rows="1" placeholder="问小柯：这儿为什么这样？"></textarea>
         <button type="submit" class="btn send">发</button>
       </form>
-      <div class="chat-foot hand" id="chat-foot">AI 会读取你实验台的当前读数</div>
+      <div class="chat-foot hand" id="chat-foot">小柯一直看着你的实验台，不用报数据</div>
     </div>
   </aside>
 </main>
 
-<script src="lab.js?v=0.6.0"></script>
-<script src="/assets/voice.js?v=0.1.1"></script>
+<script src="lab.js?v=0.7.0"></script>
+<script src="/assets/voice.js?v=0.2.0"></script>
 <script src="exp-lever.js"></script>
 <script src="exp-lens.js"></script>
 <script src="exp-circuit.js"></script>

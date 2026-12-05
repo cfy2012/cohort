@@ -297,92 +297,12 @@
       loadReport(el.getAttribute('data-report'));
     });
   });
-
-  function loadReport(id) {
-    var box = document.getElementById('report-view');
-    box.hidden = false;
-    box.innerHTML = '<div class="empty">读取中…</div>';
-    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    api('/api/admin/report/' + id, null, 'GET').then(function (r) {
-      if (!r.ok) { box.innerHTML = '<div class="empty">报表不存在</div>'; return; }
-      box.innerHTML = renderReport(r.report, r.rounds || {});
-      var closeBtn = box.querySelector('[data-close-report]');
-      if (closeBtn) closeBtn.addEventListener('click', function () { box.hidden = true; });
+  // ---------------- 报表：整份是独立 HTML，点开就新开一个页面 ----------------
+  document.querySelectorAll('[data-report]').forEach(function (el) {
+    el.addEventListener('click', function () {
+      window.open('/report/' + el.getAttribute('data-report') + '/', '_blank');
     });
-  }
-
-  function li(list) {
-    if (!list || !list.length) return '<div class="empty">无</div>';
-    return '<div class="list">' + list.map(function (x) {
-      return '<div class="list-item"><div class="small">' + esc(typeof x === 'object' ? JSON.stringify(x) : x) + '</div></div>';
-    }).join('') + '</div>';
-  }
-
-  function renderReport(rep, rounds) {
-    var cs = rep.class_summary || {};
-    var t = rep.totals || {};
-    var html = '<div class="card-head"><h2>' + esc(rep.title) + '</h2>'
-      + '<button class="btn btn-sm btn-ghost" data-close-report>收起</button></div>'
-      + '<div class="small muted">' + esc(rep.class || '') + ' · ' + esc((rep.generated_at || '').replace('T', ' ').slice(0, 16))
-      + ' · ' + (t.students || 0) + ' 人 · 提问 ' + (t.exchanges || 0) + ' 条 · ' + (rep.mode === 'ai' ? 'AI 归纳' : '仅统计') + '</div>';
-
-    if (rep.ai_note) html += '<div class="notice warn mt16">' + esc(rep.ai_note) + '</div>';
-
-    if (cs && (cs.common_misconceptions || cs.knowledge_gaps)) {
-      html += '<div class="c-two mt16"><div><div class="card-head"><h3 style="font-size:13.5px;margin:0">共性误区</h3></div>' + li(cs.common_misconceptions)
-        + '</div><div><div class="card-head"><h3 style="font-size:13.5px;margin:0">薄弱知识点</h3></div>' + li(cs.knowledge_gaps) + '</div></div>';
-      var kv = '';
-      if (cs.highlights) kv += '<div class="k">亮点</div><div>' + esc([].concat(cs.highlights).join('；')) + '</div>';
-      if (cs.silent_students) kv += '<div class="k">全程沉默</div><div>' + esc([].concat(cs.silent_students).join('、') || '无') + '</div>';
-      if (cs.next_step) kv += '<div class="k">下一步</div><div style="font-weight:600">' + esc(typeof cs.next_step === 'object' ? JSON.stringify(cs.next_step) : cs.next_step) + '</div>';
-      if (kv) html += '<div class="kv mt16">' + kv + '</div>';
-    }
-
-    html += '<div class="card-head mt24"><h3 style="font-size:13.5px;margin:0">逐生记录</h3></div>';
-    html += '<table><thead><tr><th style="width:150px">学生</th><th style="width:80px">组</th><th style="width:60px">提问</th><th>AI 归纳</th><th style="width:70px">参与度</th></tr></thead><tbody>';
-    (rep.students || []).forEach(function (s) {
-      var sm = s.summary || {};
-      var sum = '';
-      if (sm.structured) {
-        if (sm.main_questions) sum += '<div class="small"><span class="dim">主要问题：</span>' + esc([].concat(sm.main_questions).join('；')) + '</div>';
-        if (sm.stuck_points) sum += '<div class="small mt8"><span class="dim">卡点：</span>' + esc([].concat(sm.stuck_points).join('；')) + '</div>';
-        if (sm.lab_problem) sum += '<div class="small mt8"><span class="dim">实验数据：</span>' + esc(typeof sm.lab_problem === 'object' ? JSON.stringify(sm.lab_problem) : sm.lab_problem) + '</div>';
-        if (sm.advice) sum += '<div class="small mt8 muted">建议：' + esc(typeof sm.advice === 'object' ? JSON.stringify(sm.advice) : sm.advice) + '</div>';
-      } else if (sm.raw) {
-        sum = '<div class="small"><span class="dim">AI 原文：</span>' + esc(sm.raw) + '</div>';
-      } else {
-        sum = '<span class="dim small">' + (s.messages > 0 ? '未生成 AI 摘要' : '本节没提问') + '</span>';
-      }
-      html += '<tr><td><div style="font-weight:600">' + esc(s.name) + '</div><div class="small mono dim">#' + esc(s.no) + ' · ' + esc(s.ip) + '</div></td>'
-        + '<td class="small">' + esc(s.group || '—') + '</td>'
-        + '<td class="num">' + (s.questions || 0) + '</td><td>' + sum + '</td><td class="num">' + esc(String(sm.engagement || '—')) + '</td></tr>';
-    });
-    html += '</tbody></table>';
-
-    // 逐轮回放
-    html += '<div class="card-head mt24"><h3 style="font-size:13.5px;margin:0">逐轮回放</h3>'
-      + '<span class="hint">每问一答算一轮，点开折叠就是原始对话</span></div>';
-    var any = false;
-    (rep.students || []).forEach(function (s) {
-      var rows = rounds[s.no] || [];
-      if (!rows.length) return;
-      any = true;
-      html += '<details style="border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:8px;background:var(--panel-2)">'
-        + '<summary style="cursor:pointer;font-weight:600;font-size:13.5px">' + esc(s.name)
-        + ' <span class="small muted" style="font-weight:400">· ' + rows.length + ' 轮</span></summary>'
-        + '<div class="list" style="margin-top:10px">';
-      rows.forEach(function (rd, i) {
-        html += '<div class="list-item" style="flex-direction:column;align-items:stretch;gap:6px">'
-          + '<div class="small dim mono">第 ' + (i + 1) + ' 轮 · ' + esc(String(rd.q_at || '').slice(11, 19)) + '</div>';
-        if (rd.q) html += '<div class="small"><span class="dim">问：</span>' + esc(rd.q) + '</div>';
-        if (rd.a) html += '<div class="small muted"><span class="dim">答：</span>' + esc(rd.a.length > 500 ? rd.a.slice(0, 500) + '…' : rd.a) + '</div>';
-        html += '</div>';
-      });
-      html += '</div></details>';
-    });
-    if (!any) html += '<div class="empty">这场课没有对话轮次</div>';
-    return html;
-  }
+  });
 
   // ---------------- AI ----------------
   var pollTimer = null;

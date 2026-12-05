@@ -518,3 +518,7 @@ input[type=range]::-webkit-slider-thumb {
 }
 input[type=range] { -webkit-appearance: none; appearance: none; background: transparent; }
 input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 99px; background: #ded8ca; }
+
+/* 等待回答时的“思考中”：不显示三个点，显示它在干什么 */
+.msg.thinking { opacity: .72; }
+.msg.thinking > span { font-style: italic; }

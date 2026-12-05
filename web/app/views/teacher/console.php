@@ -304,7 +304,7 @@ if ($rosterN === 0 && $live) {
   <div class="card">
     <div class="card-head">
       <h2>课堂报表</h2>
-      <span class="hint">下课后自动生成；点开是完整的逐生归纳 + 逐轮回放</span>
+      <span class="hint">下课后自动生成；点开是独立网页：班级页 → 组页 → 每个学生一页</span>
     </div>
     <?php if (!$reports): ?>
       <div class="empty">还没有报表。上一节课并点「结束课程」后会自动生成。</div>
@@ -316,13 +316,12 @@ if ($rosterN === 0 && $live) {
               <div class="ttl"><?= e($r['title']) ?></div>
               <div class="sub"><?= e(date('m 月 d 日 H:i', strtotime($r['generated_at']))) ?> · <?= (int)($r['totals']['students'] ?? 0) ?> 人 · 提问 <?= (int)($r['totals']['exchanges'] ?? 0) ?> 条 · <?= $r['mode'] === 'ai' ? 'AI 归纳' : '仅统计' ?></div>
             </div>
-            <a class="small" style="color:var(--accent);text-decoration:none" href="/report/<?= e($r['session_id']) ?>.html" target="_blank" rel="noopener">打开报表 →</a>
+            <a class="small" style="color:var(--accent);text-decoration:none" href="/report/<?= e($r['session_id']) ?>/" target="_blank" rel="noopener">打开班级报表 →</a>
           </div>
         <?php endforeach; ?>
       </div>
     <?php endif; ?>
   </div>
-  <div class="card" id="report-view" hidden></div>
 </section>
 
 <!-- ===================== AI ===================== -->
