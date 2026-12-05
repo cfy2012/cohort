@@ -315,7 +315,7 @@ namespace Cohort
 
             btnTeacher = MakeButton("教师控制台", false, new Point(206, 0));
             btnTeacher.Width = 112;
-            btnTeacher.Click += delegate { OpenUrl("http://127.0.0.1:" + HttpPort + "/admin"); };
+            btnTeacher.Click += delegate { OpenUrl("http://127.0.0.1:" + HttpPort + "/console"); };
             buttons.Controls.Add(btnTeacher);
 
             btnStudent = MakeButton("学生端预览", false, new Point(326, 0));
@@ -602,6 +602,7 @@ namespace Cohort
                     WriteCaddyfile();
                     StartCaddy();
                     WaitHealthy();
+                    if (servicesUp) AutoOpenConsole();
                 }
                 catch (Exception ex)
                 {
@@ -847,6 +848,8 @@ namespace Cohort
             Log("Caddy 已启动（HTTPS " + HttpsPort + " / HTTP " + HttpPort + "）");
         }
 
+        static bool autoOpened = false;   // 本次启动只自动弹一次控制台
+
         void WaitHealthy()
         {
             for (int i = 0; i < 40; i++)
@@ -856,6 +859,19 @@ namespace Cohort
                 Thread.Sleep(700);
             }
             Log("健康检查未通过，请看 runtime/logs 下的日志");
+        }
+
+        /// <summary>服务就绪后自动打开控制台：老师双击应用就是一步进课堂，不用再找按钮</summary>
+        void AutoOpenConsole()
+        {
+            if (autoOpened) return;
+            autoOpened = true;
+            try
+            {
+                if (IsHandleCreated)
+                    BeginInvoke((Action)delegate { OpenUrl("http://127.0.0.1:" + HttpPort + "/console"); });
+            }
+            catch { }
         }
 
         static bool Ping(string url)

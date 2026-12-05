@@ -17,7 +17,7 @@ $aiOk = !empty($ai['ok']);
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($pageTitle) ?> · <?= e(config()['site_title']) ?></title>
-<link rel="stylesheet" href="/assets/app.css?v=0.6.0">
+<link rel="stylesheet" href="/assets/app.css?v=0.7.0">
 <link rel="stylesheet" href="/assets/paper.css?v=0.4.0">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='78' font-size='72'>◉</text></svg>">
 </head>
@@ -47,12 +47,12 @@ $aiOk = !empty($ai['ok']);
 
   <div class="c-user">
     <span class="small muted" id="ai-dot"><?= $aiOk ? '<span class="badge ok"><span class="dot"></span>AI 就绪</span>' : '<span class="badge bad"><span class="dot"></span>AI 未连接</span>' ?></span>
-    <a href="/logout" class="quiet small">退出</a>
   </div>
 </div>
 
 <div class="c-tabs">
   <button class="c-tab is-on" data-tab="class">课堂</button>
+  <button class="c-tab" data-tab="live">学情</button>
   <button class="c-tab" data-tab="courses">排课</button>
   <button class="c-tab" data-tab="network">网络</button>
   <button class="c-tab" data-tab="reports">报表</button>
@@ -155,6 +155,59 @@ $aiOk = !empty($ai['ok']);
       </div>
     </div>
     <div id="lab-subs"><div class="empty">还没有学生提交实验数据（每 6 秒自动刷新）</div></div>
+  </div>
+
+  <?php if ($live): $grp = session_groups_resolved($S); ?>
+  <div class="card" style="margin:16px 0 0">
+    <div class="card-head">
+      <h2>分组 · 每组一个实验台</h2>
+      <span class="hint">共 <?= count($grp) ?> 组</span>
+    </div>
+    <div class="group-board">
+      <?php foreach ($grp as $g): ?>
+        <div class="group-card">
+          <div class="group-head">
+            <b><?= e($g['name']) ?></b>
+            <span class="badge"><?= (int)$g['count'] ?> 人</span>
+          </div>
+          <div class="group-members">
+            <?php foreach ($g['members'] as $m): ?>
+              <span class="chip<?= $m['joined'] ? ' on' : '' ?>"><?= e($m['name'] ?: ('#' . $m['no'])) ?></span>
+            <?php endforeach; ?>
+            <?php if (!$g['members']): ?><span class="dim small">未分配</span><?php endif; ?>
+          </div>
+        </div>
+      <?php endforeach; ?>
+    </div>
+  </div>
+  <?php endif; ?>
+</section>
+
+<!-- ===================== 学情（实时） ===================== -->
+<section class="c-panel" data-panel="live">
+  <div class="card">
+    <div class="card-head">
+      <h2>实时学情</h2>
+      <div class="flex" style="gap:10px;align-items:center">
+        <span class="hint" id="live-at">开课后每 6 秒自动刷新</span>
+        <button class="btn btn-sm" id="live-refresh" type="button">刷新</button>
+        <button class="btn btn-sm" id="live-analyze-all" type="button">重出总评</button>
+      </div>
+    </div>
+    <div id="live-overall" class="live-overall"><div class="empty">开课后这里显示全班总评</div></div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>各小组</h2><span class="hint" id="live-groups-hint"></span></div>
+    <div id="live-groups"><div class="empty">读取中…</div></div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>问 AI</h2><span class="hint">比如「哪组该过去看看」「谁还没动手」</span></div>
+    <div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap">
+      <select id="live-ask-group" style="width:150px"><option value="">全班</option></select>
+      <input id="live-ask-q" placeholder="问点什么…" style="flex:1;min-width:180px">
+      <button class="btn btn-primary btn-sm" id="live-ask-btn" type="button">问</button>
+    </div>
+    <div id="live-ask-log" class="live-log"></div>
   </div>
 </section>
 
@@ -365,6 +418,10 @@ $aiOk = !empty($ai['ok']);
           <label>教师口令<input id="cfg-pass" value="<?= e(config()['teacher_password']) ?>"></label>
           <label>上下文轮数<input id="cfg-ctx" type="number" min="2" max="40" value="<?= (int)config()['chat']['context_messages'] ?>"></label>
         </div>
+        <label style="flex-direction:row;align-items:center;gap:8px;color:var(--ink)">
+          <input type="checkbox" id="cfg-login" <?= empty(config()['login_required']) ? '' : 'checked' ?>>
+          打开控制台需要口令（默认关闭，直接进）
+        </label>
         <div class="row-2">
           <label>AI 地址<input id="cfg-base" value="<?= e(config()['ai']['base_url']) ?>" placeholder="本机 http://127.0.0.1:1234，或外部 https://api.xxx.com"></label>
           <label>默认模型<input id="cfg-model" value="<?= e(config()['ai']['model']) ?>" placeholder="留空=自动挑"></label>
@@ -420,6 +477,17 @@ $aiOk = !empty($ai['ok']);
             <?php endforeach; ?>
           </select>
         </label>
+      </div>
+      <div>
+        <div class="small" style="font-weight:600;margin-bottom:6px">分组（每组分一个实验台；不分就是整班一组）</div>
+        <div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+          <label class="small flex" style="gap:6px;align-items:center">组数
+            <input id="cm-group-n" type="number" min="1" max="20" value="1" style="width:74px">
+          </label>
+          <button type="button" class="btn btn-sm" id="cm-group-auto">按名单平均分</button>
+          <span class="small muted" id="cm-group-msg"></span>
+        </div>
+        <div id="cm-group-list" class="list" style="max-height:240px;overflow:auto"></div>
       </div>
       <div>
         <div class="small" style="font-weight:600;margin-bottom:6px">本节开放的实验室（只勾这几间，学生端就只看到这几间）</div>
@@ -492,7 +560,7 @@ window.COHORT_CONSOLE = {
 };
 </script>
 <script src="/assets/app.js?v=0.4.5"></script>
-<script src="/assets/console.js?v=0.5.8"></script>
+<script src="/assets/console.js?v=0.6.0"></script>
 <script src="/assets/voice.js?v=0.1.1"></script>
 </body>
 </html>

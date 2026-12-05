@@ -21,22 +21,25 @@ function report_compile(string $sessionId): array {
     foreach ($attendees as $no => $info) {
         $msgs = chat_messages($sessionId, (string)$no);
         $userMsgs = array_values(array_filter($msgs, fn($m) => ($m['role'] ?? '') === 'user'));
+        $lab  = live_lab_latest($session, (string)$no);
         $row = [
             'no'         => (string)$no,
             'name'       => $info['name'] ?? '',
             'ip'         => $info['ip'] ?? '',
+            'group'      => group_of_student($session, (string)$no),
             'messages'   => count($msgs),
             'questions'  => count($userMsgs),
             'first_at'   => $msgs[0]['at'] ?? null,
             'last_at'    => $msgs ? ($msgs[count($msgs) - 1]['at'] ?? null) : null,
+            'lab'        => $lab,
             'summary'    => null,
         ];
         $totals['messages'] += count($msgs);
         $totals['exchanges'] += count($userMsgs);
         if (count($msgs) > 0) $totals['active']++;
 
-        if ($aiOn && count($userMsgs) > 0) {
-            $row['summary'] = report_summarize_student($session, $experiment, $info['name'] ?? '', $msgs);
+        if ($aiOn && (count($userMsgs) > 0 || $lab)) {
+            $row['summary'] = report_summarize_student($session, $experiment, $info['name'] ?? '', $msgs, $lab);
             if (!empty($row['summary']['structured'])) $parsedSummaries++;
         }
         $perStudent[] = $row;
@@ -74,21 +77,32 @@ function report_compile(string $sessionId): array {
 }
 
 /** 单个学生的对话压缩成结构化摘要 */
-function report_summarize_student(array $session, ?array $experiment, string $name, array $msgs): ?array {
+function report_summarize_student(array $session, ?array $experiment, string $name, array $msgs, ?array $lab = null): ?array {
     $transcript = '';
     foreach ($msgs as $m) {
         $role = ($m['role'] ?? 'user') === 'user' ? '学生' : '助教';
         $text = mb_substr((string)($m['content'] ?? ''), 0, 300);
         $transcript .= $role . '：' . $text . "\n";
     }
+    if ($transcript === '') $transcript = '（本节没有向 AI 提问）';
     if (mb_strlen($transcript) > 6000) $transcript = mb_substr($transcript, -6000);
+
+    $labText = '';
+    if ($lab) {
+        $cols = implode(' / ', array_slice((array)($lab['columns'] ?? []), 0, 8));
+        $rows = [];
+        foreach (array_slice((array)($lab['rows'] ?? []), 0, 10) as $r) $rows[] = implode(',', array_slice((array)$r, 0, 8));
+        $labText = "\n\n【这名学生本节实验台上报的数据（共 " . (int)($lab['count'] ?? count($rows)) . " 行）】\n"
+                 . ($cols !== '' ? "表头：{$cols}\n" : '')
+                 . implode("\n", $rows);
+    }
 
     $sys = '你是一名教研员，负责把课堂对话整理成结构化记录。只输出一个 JSON 对象：不要解释，不要 Markdown，不要复述题目或指令原文。';
     $user = "以下是学生【{$name}】在《{$session['title']}》"
           . ($experiment ? "（实验：{$experiment['title']}）" : '')
-          . "课堂上的全部对话记录：\n\n{$transcript}\n\n"
-          . "严格按要求输出 JSON，第一个字符必须是 {，最后一个字符必须是 }：\n"
-          . '{"main_questions":["…"],"stuck_points":["…"],"mastered":["…"],"off_topic":false,"engagement":3,"advice":"…"}';
+          . "课堂上的全部对话记录：\n\n{$transcript}{$labText}\n\n"
+          . "请结合对话与实验数据分析这名学生。严格按要求输出 JSON，第一个字符必须是 {，最后一个字符必须是 }：\n"
+          . '{"main_questions":["…"],"stuck_points":["…"],"mastered":["…"],"lab_problem":"从实验数据里看出的问题，没有就空字符串","off_topic":false,"engagement":3,"advice":"…"}';
 
     $r = ai_chat([
         ['role' => 'system', 'content' => $sys],

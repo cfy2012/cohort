@@ -51,6 +51,7 @@ function config(): array {
         'site_title'        => 'Cohort 课堂',
         'school'            => '',
         'teacher_password'  => 'cohort2026',
+        'login_required'    => false,          // 默认免口令：打开就是控制台，老师随时能改回要口令
         'class_name'        => '九年七班',
         'ai' => [
             'base_url'    => 'http://127.0.0.1:1234',
@@ -151,7 +152,15 @@ function jsonl_read(string $file): array {
 
 // ---------------------------------------------------------------- 身份
 
-function is_teacher(): bool { return ($_SESSION['teacher'] ?? false) === true; }
+/**
+ * 是否已确认是老师。
+ * 默认免口令（config.login_required = false）：本机/教室局域网直接打开就是控制台，
+ * 不再弹登录框、不用记口令。老师在「设置」里勾上「需要口令」才退回登录流程。
+ */
+function is_teacher(): bool {
+    if (empty(config()['login_required'])) return true;
+    return ($_SESSION['teacher'] ?? false) === true;
+}
 
 function require_teacher(): void {
     if (!is_teacher()) redirect('/teacher');

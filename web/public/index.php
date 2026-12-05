@@ -10,6 +10,7 @@ require __DIR__ . '/../app/ai.php';
 require __DIR__ . '/../app/lms.php';
 require __DIR__ . '/../app/memory.php';
 require __DIR__ . '/../app/report.php';
+require __DIR__ . '/../app/live.php';
 require __DIR__ . '/../app/handlers.php';
 
 $method = $_SERVER['REQUEST_METHOD'];
@@ -97,6 +98,9 @@ $routes = [
     ['POST', '#^/api/admin/lab/lab$#',     'api_admin_lab_lab'],
     ['POST', '#^/api/admin/lab/lab/delete$#','api_admin_lab_lab_delete'],
     ['POST', '#^/api/admin/report/build$#', 'api_admin_report_build'],
+    ['GET',  '#^/api/admin/live$#',         'api_admin_live'],
+    ['POST', '#^/api/admin/live/analyze$#', 'api_admin_live_analyze'],
+    ['POST', '#^/api/admin/live/ask$#',     'api_admin_live_ask'],
     ['GET',  '#^/api/ping$#',              'api_ping'],
     ['GET',  '#^/api/status$#',            'api_status'],
     ['GET',  '#^/api/ai/models$#',         'api_ai_models'],

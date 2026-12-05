@@ -412,7 +412,8 @@ function cohort_serve_experiment(array $exp, string $rel): void {
 // ============================================================ 教师鉴权
 
 function web_teacher_login(): void {
-    if (is_teacher()) redirect('/admin');
+    // 免口令模式：根本不需要登录页，直接进控制台
+    if (empty(config()['login_required']) || is_teacher()) redirect('/console');
     render('teacher/login', ['error' => null], 'teacher/blank');
 }
 
@@ -557,6 +558,9 @@ function api_admin_save_settings(array $args): void {
     foreach (['site_title', 'school', 'class_name', 'teacher_password'] as $k) {
         if (isset($in[$k]) && trim((string)$in[$k]) !== '') $patch[$k] = trim((string)$in[$k]);
     }
+    if (array_key_exists('login_required', $in)) {
+        $patch['login_required'] = (bool)$in['login_required'];
+    }
     if (isset($in['ai']) && is_array($in['ai'])) {
         $ai = config()['ai'] ?: [];
         if (isset($in['ai']['base_url']))    $ai['base_url']    = trim((string)$in['ai']['base_url']);
@@ -637,6 +641,32 @@ function api_admin_course_save(array $args): void {
         'lab'        => trim((string)($in['lab'] ?? '')),
         'note'       => trim((string)($in['note'] ?? '')),
     ];
+    // 分组：每组一个实验台。结构 [{id,name,members:[学号…]}]，同一学生只归一组
+    $groups = [];
+    if (isset($in['groups']) && is_array($in['groups'])) {
+        $seen = [];
+        $gi = 0;
+        foreach ($in['groups'] as $g) {
+            if (!is_array($g)) continue;
+            $gi++;
+            $name = trim((string)($g['name'] ?? ('第' . $gi . '组')));
+            if ($name === '') $name = '第' . $gi . '组';
+            $members = [];
+            foreach ((array)($g['members'] ?? []) as $m) {
+                $m = trim((string)$m);
+                if ($m === '' || isset($seen[$m])) continue;
+                $seen[$m] = true;
+                $members[] = $m;
+            }
+            if (!$members && trim((string)($g['id'] ?? '')) === '') continue; // 空组且新加的直接丢
+            $groups[] = [
+                'id'      => trim((string)($g['id'] ?? '')) ?: ('g' . $gi . substr(bin2hex(random_bytes(2)), 0, 3)),
+                'name'    => $name,
+                'members' => $members,
+            ];
+        }
+    }
+    $fields['groups'] = $groups;
     if ($fields['title'] === '') json_out(['ok' => false, 'error' => '课程名字不能空'], 400);
     if ($fields['experiment'] !== '' && !experiment_get($fields['experiment'])) {
         json_out(['ok' => false, 'error' => '实验不存在：' . $fields['experiment'], 'code' => 'BAD_EXP'], 400);
@@ -1564,7 +1594,59 @@ function api_admin_report_build(array $args): void {    require_teacher();
 // ============================================================ 系统接口（启动器用）
 
 function api_ping(array $args): void {
-    json_out(['ok' => true, 'app' => 'cohort', 'version' => '0.1.0', 'time' => now_iso()]);
+    json_out(['ok' => true, 'app' => 'cohort', 'version' => '1.1.0', 'time' => now_iso()]);
+}
+
+// ============================================================ 实时学情
+
+function api_admin_live(array $args): void {
+    require_teacher();
+    $sid = trim((string)($_GET['sid'] ?? ''));
+    $session = $sid !== '' ? session_get($sid) : session_current();
+    if (!$session) json_out(['ok' => false, 'error' => '当前没有课程', 'code' => 'NO_SESSION'], 404);
+    $snap = live_collect($session);
+    $notes = live_notes_read($session['id']);
+    json_out(['ok' => true, 'snapshot' => $snap, 'notes' => $notes]);
+}
+
+function api_admin_live_analyze(array $args): void {
+    require_teacher();
+    @set_time_limit(300);
+    $in = body_json();
+    $sid = trim((string)($in['sid'] ?? ''));
+    $session = $sid !== '' ? session_get($sid) : session_current();
+    if (!$session) json_out(['ok' => false, 'error' => '当前没有课程'], 404);
+    $scope = (string)($in['scope'] ?? 'group');
+    $force = (bool)($in['force'] ?? false);
+
+    $snap = live_collect($session);
+    if ($scope === 'all') {
+        $note = live_analyze_overall($session, $snap['groups'], $force);
+        json_out(['ok' => true, 'scope' => 'all', 'note' => $note]);
+    }
+    $gid = (string)($in['group_id'] ?? '');
+    $group = null;
+    foreach ($snap['groups'] as $g) if ($g['id'] === $gid) { $group = $g; break; }
+    if (!$group) json_out(['ok' => false, 'error' => '分组不存在'], 404);
+    $note = live_analyze_group($session, $group, $force);
+    json_out(['ok' => true, 'scope' => 'group', 'group_id' => $gid, 'note' => $note]);
+}
+
+function api_admin_live_ask(array $args): void {
+    require_teacher();
+    @set_time_limit(300);
+    $in = body_json();
+    $sid = trim((string)($in['sid'] ?? ''));
+    $session = $sid !== '' ? session_get($sid) : session_current();
+    if (!$session) json_out(['ok' => false, 'error' => '当前没有课程'], 404);
+    $q = trim((string)($in['question'] ?? ''));
+    if ($q === '') json_out(['ok' => false, 'error' => '问题为空'], 400);
+    $snap = live_collect($session);
+    $gid = (string)($in['group_id'] ?? '');
+    $group = null;
+    foreach ($snap['groups'] as $g) if ($g['id'] === $gid) { $group = $g; break; }
+    $r = live_ask($session, $group, $q);
+    json_out($r);
 }
 
 function api_status(array $args): void {

@@ -171,6 +171,7 @@ function lesson_begin(string $courseId): array {
         'experiment' => $course['experiment'] ?? '',
         'lab'        => $course['lab'] ?? '',
         'note'       => $course['note'] ?? '',
+        'groups'     => $course['groups'] ?? [],
         'started_at' => now_iso(),
         'ended_at'   => null,
         'status'     => 'live',
@@ -208,6 +209,56 @@ function session_touch_attendee(string $sessionId, string $no, string $name): vo
 function session_attendees(string $sessionId): array {
     $s = session_get($sessionId);
     return $s['attendees'] ?? [];
+}
+
+/**
+ * 把场次里的分组补齐：补上成员姓名、组内提问数、在场情况。
+ * 没分组（老课程）时返回一个「全班」组，保证前端永远有组可画。
+ */
+function session_groups_resolved(array $session): array {
+    $groups = (array)($session['groups'] ?? []);
+    $attendees = (array)($session['attendees'] ?? []);
+    $nameOf = function (string $no) use ($attendees): string {
+        return (string)($attendees[$no]['name'] ?? '');
+    };
+
+    $out = [];
+    foreach ($groups as $i => $g) {
+        $members = array_values(array_map('strval', (array)($g['members'] ?? [])));
+        $rows = [];
+        foreach ($members as $no) {
+            $a = $attendees[$no] ?? null;
+            $rows[] = [
+                'no'     => $no,
+                'name'   => $nameOf($no),
+                'joined' => $a !== null,
+            ];
+        }
+        $out[] = [
+            'id'      => (string)($g['id'] ?? ('g' . ($i + 1))),
+            'name'    => (string)($g['name'] ?? ('第' . ($i + 1) . '组')),
+            'members' => $rows,
+            'count'   => count($rows),
+        ];
+    }
+
+    if (!$out) {
+        $rows = [];
+        foreach ($attendees as $no => $a) {
+            $rows[] = ['no' => (string)$no, 'name' => (string)($a['name'] ?? ''), 'joined' => true];
+        }
+        $out[] = ['id' => 'all', 'name' => '全班', 'members' => $rows, 'count' => count($rows)];
+    }
+    return $out;
+}
+
+function group_of_student(array $session, string $no): string {
+    foreach ((array)($session['groups'] ?? []) as $g) {
+        if (in_array($no, array_map('strval', (array)($g['members'] ?? [])), true)) {
+            return (string)($g['name'] ?? '');
+        }
+    }
+    return '';
 }
 
 // 聊天记录：data/chats/<session>/<studentNo>.jsonl

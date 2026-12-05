@@ -118,10 +118,92 @@
     });
     document.getElementById('cm-note').value = c.note || '';
     document.getElementById('cm-msg').textContent = '';
+    renderGroupEditor(c.groups || []);
     modal.hidden = false;
   }
+
+  // ---- 分组编辑器：给每个学生选「第几组」，每组就是一个实验台 ----
+  var groupState = [];   // [{no,name,group}]
+  function membersOfClass(className) {
+    var list = (clData && clData.classes) || [];
+    var hit = null;
+    for (var i = 0; i < list.length; i++) { if (list[i].name === className) { hit = list[i]; break; } }
+    var nos = hit ? (hit.members || []) : ((clData && clData.students) || []).map(function (s) { return s.no; });
+    var byNo = {};
+    ((clData && clData.students) || []).forEach(function (s) { byNo[String(s.no)] = s; });
+    return nos.map(function (no) {
+      var s = byNo[String(no)] || {};
+      return { no: String(no), name: s.name || '' };
+    });
+  }
+  function gmCount() {
+    var n = parseInt((document.getElementById('cm-group-n') || {}).value, 10) || 1;
+    return Math.max(1, Math.min(20, n));
+  }
+  function renderGroupEditor(groups) {
+    var className = document.getElementById('cm-class').value.trim();
+    var mem = membersOfClass(className);
+    // 已有分组 → 学号到组序号
+    var map = {};
+    (groups || []).forEach(function (g, gi) {
+      (g.members || []).forEach(function (no) { map[String(no)] = gi + 1; });
+    });
+    var maxG = (groups || []).length;
+    groupState = mem.map(function (m) {
+      return { no: m.no, name: m.name, group: map[m.no] || 1 };
+    });
+    if (maxG) document.getElementById('cm-group-n').value = maxG;
+    paintGroups();
+  }
+  function paintGroups() {
+    var n = gmCount();
+    var box = document.getElementById('cm-group-list');
+    if (!groupState.length) { box.innerHTML = '<div class="empty">这个班还没有名单，先到「班级 / 名单」导入学生</div>'; return; }
+    var counts = {};
+    groupState.forEach(function (s) { if (s.group > n) s.group = n; counts[s.group] = (counts[s.group] || 0) + 1; });
+    box.innerHTML = groupState.map(function (s, i) {
+      var opts = '';
+      for (var g = 1; g <= n; g++) opts += '<option value="' + g + '"' + (s.group === g ? ' selected' : '') + '>第' + g + '组</option>';
+      return '<div class="list-item" style="padding:7px 10px"><div><div style="font-weight:600">' + esc(s.name || ('#' + s.no))
+        + '</div><div class="small mono dim">#' + esc(s.no) + '</div></div>'
+        + '<select data-gsel="' + i + '" style="width:104px">' + opts + '</select></div>';
+    }).join('');
+    box.querySelectorAll('[data-gsel]').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        groupState[parseInt(sel.getAttribute('data-gsel'), 10)].group = parseInt(sel.value, 10) || 1;
+        updateGroupMsg();
+      });
+    });
+    updateGroupMsg();
+  }
+  function updateGroupMsg() {
+    var n = gmCount(), counts = {};
+    groupState.forEach(function (s) { counts[s.group] = (counts[s.group] || 0) + 1; });
+    var parts = [];
+    for (var g = 1; g <= n; g++) parts.push('第' + g + '组 ' + (counts[g] || 0) + ' 人');
+    var m = document.getElementById('cm-group-msg');
+    if (m) m.textContent = parts.join(' · ');
+  }
+  function autoGroups() {
+    var n = gmCount();
+    groupState.forEach(function (s, i) { s.group = (i % n) + 1; });
+    paintGroups();
+  }
+  function collectGroups() {
+    var n = gmCount(), buckets = [];
+    for (var g = 1; g <= n; g++) buckets.push({ id: 'g' + g, name: '第' + g + '组', members: [] });
+    groupState.forEach(function (s) { if (buckets[s.group - 1]) buckets[s.group - 1].members.push(s.no); });
+    return buckets.filter(function (b) { return b.members.length; });
+  }
+
+  var gAuto = document.getElementById('cm-group-auto');
+  if (gAuto) gAuto.addEventListener('click', autoGroups);
+  var gN = document.getElementById('cm-group-n');
+  if (gN) gN.addEventListener('change', paintGroups);
+  var cmClass = document.getElementById('cm-class');
+  if (cmClass) cmClass.addEventListener('change', function () { renderGroupEditor([]); });
   var newBtn = document.getElementById('btn-new-course');
-  if (newBtn) newBtn.addEventListener('click', function () { openModal(null); });
+  if (newBtn) newBtn.addEventListener('click', function () { readClasses().then(function () { openModal(null); }); });
   var closeBtn = document.getElementById('cm-close');
   if (closeBtn) closeBtn.addEventListener('click', function () { modal.hidden = true; });
 
@@ -129,7 +211,7 @@
     b.addEventListener('click', function () {
       var id = b.getAttribute('data-edit');
       var c = C.courses.filter(function (x) { return x.id === id; })[0];
-      openModal(c);
+      readClasses().then(function () { openModal(c); });
     });
   });
 
@@ -158,7 +240,8 @@
         document.querySelectorAll('[data-cm-lab]').forEach(function (x) { if (x.checked && x.value) on.push(x.value); });
         return on.join(',');
       })(),
-      note: document.getElementById('cm-note').value.trim()
+      note: document.getElementById('cm-note').value.trim(),
+      groups: collectGroups()
     };
     if (!p.title) { document.getElementById('cm-msg').textContent = '课程名称不能空'; return; }
     api('/api/admin/course/save', p).then(function (r) {
@@ -239,13 +322,14 @@
     }
 
     html += '<div class="card-head mt24"><h3 style="font-size:13.5px;margin:0">逐生记录</h3></div>';
-    html += '<table><thead><tr><th style="width:150px">学生</th><th style="width:70px">提问</th><th>AI 归纳</th><th style="width:80px">参与度</th></tr></thead><tbody>';
+    html += '<table><thead><tr><th style="width:150px">学生</th><th style="width:80px">组</th><th style="width:60px">提问</th><th>AI 归纳</th><th style="width:70px">参与度</th></tr></thead><tbody>';
     (rep.students || []).forEach(function (s) {
       var sm = s.summary || {};
       var sum = '';
       if (sm.structured) {
         if (sm.main_questions) sum += '<div class="small"><span class="dim">主要问题：</span>' + esc([].concat(sm.main_questions).join('；')) + '</div>';
         if (sm.stuck_points) sum += '<div class="small mt8"><span class="dim">卡点：</span>' + esc([].concat(sm.stuck_points).join('；')) + '</div>';
+        if (sm.lab_problem) sum += '<div class="small mt8"><span class="dim">实验数据：</span>' + esc(typeof sm.lab_problem === 'object' ? JSON.stringify(sm.lab_problem) : sm.lab_problem) + '</div>';
         if (sm.advice) sum += '<div class="small mt8 muted">建议：' + esc(typeof sm.advice === 'object' ? JSON.stringify(sm.advice) : sm.advice) + '</div>';
       } else if (sm.raw) {
         sum = '<div class="small"><span class="dim">AI 原文：</span>' + esc(sm.raw) + '</div>';
@@ -253,6 +337,7 @@
         sum = '<span class="dim small">' + (s.messages > 0 ? '未生成 AI 摘要' : '本节没提问') + '</span>';
       }
       html += '<tr><td><div style="font-weight:600">' + esc(s.name) + '</div><div class="small mono dim">#' + esc(s.no) + ' · ' + esc(s.ip) + '</div></td>'
+        + '<td class="small">' + esc(s.group || '—') + '</td>'
         + '<td class="num">' + (s.questions || 0) + '</td><td>' + sum + '</td><td class="num">' + esc(String(sm.engagement || '—')) + '</td></tr>';
     });
     html += '</tbody></table>';
@@ -796,12 +881,169 @@
     b.addEventListener('click', function () {
       if (b.getAttribute('data-tab') === 'lab') { readLabCfg(); readLabs(); }
       if (b.getAttribute('data-tab') === 'data') readClasses();
+      if (b.getAttribute('data-tab') === 'live') startLive();
     });
   });
 
   readClasses();
   readLabCfg();
   readLabs();
+
+  // ---------------- 实时学情 ----------------
+  var liveTimer = null, liveSnap = null, liveNotes = { groups: {}, overall: null };
+  var liveSig = {}, liveAnalyzing = {}, liveQueueRunning = false, liveOverallSig = '';
+
+  function liveGroupHTML(g) {
+    var note = (liveNotes.groups || {})[g.id];
+    var noteHtml;
+    if (note && note.text) {
+      noteHtml = '<div class="live-note"><span class="who">AI 点评</span>' + esc(note.text) + '</div>';
+    } else if (note && note.ok === false) {
+      noteHtml = '<div class="live-note pending"><span class="who">AI</span>还没连上（' + esc(note.error || '未响应') + '）</div>';
+    } else {
+      noteHtml = '<div class="live-note pending"><span class="who">AI 点评</span>分析中…</div>';
+    }
+    var rows = '';
+    (g.students || []).forEach(function (s) {
+      var st = !s.joined ? '<span class="badge">未进课堂</span>'
+        : (s.online ? '<span class="badge ok"><span class="dot"></span>在线</span>' : '<span class="badge warn">离线</span>');
+      var lab = s.lab_count > 0 ? ('<b>' + s.lab_count + '</b> 行') : '<span class="dim">未交</span>';
+      rows += '<tr><td><div style="font-weight:600">' + esc(s.name || ('#' + s.no)) + '</div><div class="small mono dim">#' + esc(s.no) + '</div></td>'
+        + '<td class="num">' + (s.questions || 0) + '</td>'
+        + '<td class="small">' + lab + '</td>'
+        + '<td>' + st + '</td></tr>';
+    });
+    return '<div class="live-group">'
+      + '<div class="live-group-head"><b>' + esc(g.name) + '</b>'
+      + '<div class="metrics"><span>到场 ' + g.joined + '/' + g.headcount + '</span>'
+      + '<span>提问 ' + g.questions + '</span><span>交实验 ' + g.lab_subs + '/' + g.headcount + '</span></div></div>'
+      + '<table class="live-table"><thead><tr><th style="width:160px">学生</th><th style="width:64px">提问</th><th style="width:90px">实验数据</th><th style="width:110px">状态</th></tr></thead><tbody>'
+      + (rows || '<tr><td colspan="4" class="empty">这组还没有名单</td></tr>')
+      + '</tbody></table>' + noteHtml + '</div>';
+  }
+
+  function renderLive() {
+    var s = liveSnap;
+    var boxG = document.getElementById('live-groups');
+    var boxO = document.getElementById('live-overall');
+    var hint = document.getElementById('live-groups-hint');
+    if (!s || !s.session) {
+      if (boxG) boxG.innerHTML = '<div class="empty">开课后这里显示各组实时数据</div>';
+      if (boxO) boxO.innerHTML = '<div class="empty">开课后这里显示全班总评</div>';
+      return;
+    }
+    if (hint) hint.textContent = '刷新于 ' + String(s.at || '').slice(11, 19) + ' · 共 ' + s.groups.length + ' 组';
+    if (boxG) boxG.innerHTML = s.groups.map(liveGroupHTML).join('');
+    var ov = liveNotes.overall;
+    if (boxO) {
+      if (ov && ov.text) {
+        boxO.innerHTML = '<div class="tag">全班总评 · ' + esc(String(ov.at || '').slice(11, 16)) + '</div><div>' + esc(ov.text).replace(/\n/g, '<br>') + '</div>';
+      } else if (ov && ov.ok === false) {
+        boxO.innerHTML = '<div class="empty">AI 未连接：' + esc(ov.error || '') + '</div>';
+      } else {
+        boxO.innerHTML = '<div class="empty">分析中…</div>';
+      }
+    }
+    // 下拉框：各组 + 全班
+    var sel = document.getElementById('live-ask-group');
+    if (sel) {
+      var cur = sel.value;
+      sel.innerHTML = '<option value="">全班</option>' + s.groups.map(function (g) {
+        return '<option value="' + esc(g.id) + '">' + esc(g.name) + '</option>';
+      }).join('');
+      sel.value = cur;
+    }
+  }
+
+  function liveFetch() {
+    return api('/api/admin/live', null, 'GET').then(function (r) {
+      if (!r || !r.ok) return;
+      liveSnap = r.snapshot;
+      liveNotes = r.notes || { groups: {}, overall: null };
+      renderLive();
+      liveAutoAnalyze();
+    }).catch(function () {});
+  }
+
+  function liveAnalyzeGroup(g, sig) {
+    liveAnalyzing[g.id] = true;
+    return api('/api/admin/live/analyze', { sid: liveSnap.session.id, scope: 'group', group_id: g.id }).then(function (r) {
+      liveAnalyzing[g.id] = false;
+      liveSig[g.id] = sig;
+      if (r && r.ok && r.note) {
+        liveNotes.groups = liveNotes.groups || {};
+        liveNotes.groups[g.id] = r.note;
+        renderLive();
+      }
+    }).catch(function () { liveAnalyzing[g.id] = false; liveSig[g.id] = sig; });
+  }
+
+  function liveAnalyzeOverall(force) {
+    if (!liveSnap || !liveSnap.session) return;
+    return api('/api/admin/live/analyze', { sid: liveSnap.session.id, scope: 'all', force: !!force }).then(function (r) {
+      if (r && r.ok && r.note) { liveNotes.overall = r.note; renderLive(); }
+    }).catch(function () {});
+  }
+
+  // 一组一组排队分析，避免一次打爆小机器
+  function liveAutoAnalyze() {
+    if (!liveSnap || !liveSnap.ai || liveQueueRunning) return;
+    var pending = [];
+    (liveSnap.groups || []).forEach(function (g) {
+      if (liveAnalyzing[g.id]) return;
+      var sig = g.questions + ':' + g.lab_subs + ':' + g.joined;
+      var note = (liveNotes.groups || {})[g.id];
+      var never = !note || (!note.text && note.ok !== false);
+      var changed = liveSig[g.id] !== sig;
+      if (never || changed) pending.push({ g: g, sig: sig });
+    });
+    if (!pending.length) { liveMaybeOverall(); return; }
+    liveQueueRunning = true;
+    var i = 0;
+    (function next() {
+      if (i >= pending.length) {
+        liveQueueRunning = false;
+        liveMaybeOverall();
+        return;
+      }
+      var it = pending[i++];
+      liveAnalyzeGroup(it.g, it.sig).then(next);
+    })();
+  }
+
+  function liveMaybeOverall() {
+    if (!liveSnap || !liveSnap.session || !liveSnap.session.id) return;
+    var sig = (liveSnap.groups || []).map(function (g) { return g.id + ':' + g.questions + ':' + g.lab_subs + ':' + g.joined; }).join('|');
+    if (sig === liveOverallSig && liveNotes.overall && liveNotes.overall.text) return;
+    liveOverallSig = sig;
+    liveAnalyzeOverall(false);
+  }
+
+  function startLive() { if (liveTimer) return; liveFetch(); liveTimer = setInterval(liveFetch, 6000); }
+
+  var liveRefresh = document.getElementById('live-refresh');
+  if (liveRefresh) liveRefresh.addEventListener('click', function () { liveFetch(); });
+
+  var liveAskBtn = document.getElementById('live-ask-btn');
+  if (liveAskBtn) liveAskBtn.addEventListener('click', function () {
+    var q = (document.getElementById('live-ask-q').value || '').trim();
+    if (!q) return;
+    if (!liveSnap || !liveSnap.session) { toast('先开一节课', 'bad'); return; }
+    var log = document.getElementById('live-ask-log');
+    var gid = document.getElementById('live-ask-group').value;
+    log.innerHTML += '<div class="q">' + esc(q) + '</div><div class="a" id="live-ask-pending">思考中…</div>';
+    document.getElementById('live-ask-q').value = '';
+    log.scrollTop = log.scrollHeight;
+    api('/api/admin/live/ask', { sid: liveSnap.session.id, group_id: gid, question: q }).then(function (r) {
+      var p = document.getElementById('live-ask-pending');
+      if (!p) return;
+      p.removeAttribute('id');
+      p.textContent = r && r.ok ? r.reply : ('AI 没答上：' + ((r && r.error) || '未知错误'));
+    });
+  });
+
+  var liveAnalyzeAllBtn = document.getElementById('live-analyze-all');
+  if (liveAnalyzeAllBtn) liveAnalyzeAllBtn.addEventListener('click', function () { liveAnalyzeOverall(true); });
 
   var saveCfg = document.getElementById('btn-save-cfg');
   if (saveCfg) saveCfg.addEventListener('click', function () {
@@ -817,6 +1059,8 @@
       },
       chat: { context_messages: parseInt(document.getElementById('cfg-ctx').value, 10) || 6 }
     };
+    var loginBox = document.getElementById('cfg-login');
+    if (loginBox) payload.login_required = !!loginBox.checked;
     api('/api/admin/settings', payload).then(function (r) {
       var m = document.getElementById('cfg-msg');
       if (!r.ok) { m.textContent = r.error || '保存失败'; return; }
