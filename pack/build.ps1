@@ -17,6 +17,7 @@ Copy-Item experiments "$stage\experiments" -Recurse
 Copy-Item runtime\php   "$stage\runtime\php"   -Recurse
 Copy-Item runtime\caddy "$stage\runtime\caddy" -Recurse
 Copy-Item runtime\tools "$stage\runtime\tools" -Recurse
+Copy-Item runtime\asr "$stage\runtime\asr" -Recurse
 foreach ($f in @('README.md','LICENSE','使用说明.md')) {
   if (Test-Path $f) { Copy-Item $f "$stage\$f" }
 }
@@ -34,7 +35,7 @@ if (Test-Path $payload) { Remove-Item $payload -Force }
 Compress-Archive -Path "$stage\*" -DestinationPath $payload -CompressionLevel Optimal
 
 Write-Host '编译安装器…'
-$out = 'dist\Cohort-Setup-1.1.2.exe'
+$out = 'dist\Cohort-Setup-1.1.3.exe'
 & $csc /nologo /target:winexe /out:$out /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/resource:$payload,payload" pack\Setup.cs
 if ($LASTEXITCODE -ne 0) { throw 'csc 编译安装器失败' }
 

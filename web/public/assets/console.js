@@ -66,7 +66,7 @@
       var sid = repBtn.getAttribute('data-session');
       toast('报表已生成，正在打开', 'ok');
       // 报表是一份独立 HTML：新标签页打开，能投屏、能存档、能发给教研组
-      window.open('/report/' + sid + '.html', '_blank');
+      window.open('/report/' + sid + '/', '_blank');
       setTimeout(function () { location.reload(); }, 800);
     });
   });
