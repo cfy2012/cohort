@@ -2,15 +2,42 @@ plugins {
     id 'com.android.application'
 }
 
+// 签名配置放在 android/keystore.properties（不进仓库），没有这个文件时退回未签名
+def keystoreProps = new Properties()
+def keystorePropsFile = rootProject.file('keystore.properties')
+def hasKeystore = keystorePropsFile.exists()
+if (hasKeystore) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+
 android {
     namespace 'org.cohort.mobile'
     compileSdk 34
 
+    signingConfigs {
+        release {
+            if (hasKeystore) {
+                storeFile rootProject.file(keystoreProps['storeFile'])
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (hasKeystore) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
     defaultConfig {
         minSdk 23
         targetSdk 34
-        versionCode 18
-        versionName '1.1.13'
+        versionCode 19
+        versionName '1.1.14'
     }
 
     // 一个工程出两个包：教师端 / 学生端

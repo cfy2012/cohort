@@ -31,3 +31,5 @@ Thumbs.db
 pack/lms/
 pack/models/
 pack/stage/
+android/cohort-release.jks
+android/keystore.properties
